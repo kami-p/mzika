@@ -10,6 +10,12 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 
 - **4 pixel visualizers**: `BARS` (segmented equalizer with falling peaks), `SCOPE` (oscilloscope on a CRT grid), `CITY` (a skyline that dances, a moon that breathes with the bass), `PULSE` (a beating pixel heart with sparks on every kick).
 - **3 color themes**: Arcade, Gameboy, Sunset.
+- **FX panel**:
+  - **Speed** 0.5×–2× and **pitch** ±12 semitones, *independently* (slow a song down without making it deeper, or raise the key without speeding up).
+  - **Vinyl mode**: pitch follows speed, like a record player.
+  - **3-band EQ** (bass, mid, treble ±12 dB), **reverb**, **8D auto-pan**.
+  - **Presets**: Nightcore, Slowed + Reverb, Chipmunk, Deep Voice, Bass Boost, 8D Audio, Lo-fi.
+  - The visualizers react to the processed sound. Double-click a slider to reset it.
 - **Your library**: add folders with the button or by dropping them on the window. Reads titles, artists, albums, durations and cover art from tags, and remembers your folders.
 - **Player**: play / pause, next / previous, seek, volume, shuffle, repeat (all / one), search.
 - **OS media keys** and the system media overlay.
@@ -28,6 +34,10 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 | `F` | Big visualizer mode |
 | `S` / `R` | Shuffle / repeat |
 | `/` | Search |
+| `X` | Show / hide the FX panel |
+| `[` / `]` | Speed −0.05× / +0.05× |
+| `-` / `=` | Pitch −1 / +1 semitone |
+| `0` | Reset all effects |
 
 ## How it works
 
@@ -41,6 +51,9 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 ```
 
 - **Rust owns the disk.** The front end can only ask for a song by its **id** in the library, never by path, so the web side can't read files you didn't add.
+- **Audio chain**: `<audio>` (speed, with the browser's built-in time-stretch) → pitch shifter → bass / mid / treble filters → 8D stereo panner → dry + reverb mix → analyser → speakers.
+- **Pitch shifter** (`src/js/pitch-worklet.js`): an AudioWorklet on the audio thread. Two "tape heads" read a short ring buffer with a delay that keeps shrinking (higher pitch) or growing (lower pitch), cross-fading with sin² windows so the jumps aren't heard. Tested: a 440 Hz tone shifted +12 comes out at ~874 Hz (target 880).
+- **Reverb** uses a ConvolverNode with a generated impulse (decaying stereo noise), so no audio files are bundled.
 - **Visualizers** read 2048-point FFT data every frame. Frequency bins are grouped on a log scale (like our ears hear), and a "beat" is detected when the bass jumps above its recent average.
 - **Pixel look**: everything is drawn on a tiny 320×180 canvas and scaled up with nearest-neighbour, plus scanlines.
 
@@ -73,7 +86,8 @@ src/                    front end (no framework, no bundler)
   index.html
   style.css             pixel UI + themes
   js/visualizers.js     the 4 visualizers (Canvas 2D)
-  js/player.js          audio engine (<audio> + Web Audio analyser)
+  js/player.js          audio engine: playback, effects chain, analyser
+  js/pitch-worklet.js   real-time pitch shifter (AudioWorklet)
   js/app.js             library, playlist, controls, shortcuts
   fonts/                Press Start 2P (SIL Open Font License)
 src-tauri/
