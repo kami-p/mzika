@@ -24,6 +24,7 @@
 
   const persist = () => localStorage.setItem('mzika', JSON.stringify({
     shuffle: state.shuffle, repeat: state.repeat, vis: state.vis, theme: state.theme, volume: player.volume,
+    fx: player.fx,
   }));
 
   // ---------- helpers ----------
@@ -42,7 +43,16 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
-  const setFill = (input) => input.style.setProperty('--fill', `${(input.value / input.max) * 100}%`);
+  // Slider fill: from the left for normal sliders, from the centre for bipolar ones (pitch, EQ).
+  const setFill = (input) => {
+    const min = +input.min || 0, max = +input.max, v = +input.value;
+    const pos = ((v - min) / (max - min)) * 100;
+    input.style.setProperty('--fill', `${pos}%`);
+    if (input.classList.contains('bipolar')) {
+      input.style.setProperty('--from', `${Math.min(pos, 50)}%`);
+      input.style.setProperty('--width', `${Math.abs(pos - 50)}%`);
+    }
+  };
 
   // ---------- library ----------
   function addTracks(list) {
@@ -285,6 +295,82 @@
     toast(added ? `+${added} SONGS` : 'NO NEW MUSIC FOUND');
   });
 
+  // ---------- FX: speed, pitch, EQ, reverb, 8D ----------
+  const PRESETS = {
+    'NORMAL':         {},
+    'NIGHTCORE':      { speed: 1.25, vinyl: true, treble: 3 },
+    'SLOWED+REVERB':  { speed: 0.85, vinyl: true, reverb: 45, bass: 3 },
+    'CHIPMUNK':       { pitch: 7 },
+    'DEEP VOICE':     { pitch: -5, bass: 2 },
+    'BASS BOOST':     { bass: 9, mid: -1 },
+    '8D AUDIO':       { pan8d: 80, reverb: 20 },
+    'LO-FI':          { speed: 0.95, vinyl: true, treble: -8, bass: 2, reverb: 15 },
+  };
+  const FX_UNITS = {
+    speed: (v) => `${v.toFixed(2)}x`,
+    pitch: (v) => `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10} st`,
+    bass: (v) => `${v > 0 ? '+' : ''}${v} dB`, mid: (v) => `${v > 0 ? '+' : ''}${v} dB`, treble: (v) => `${v > 0 ? '+' : ''}${v} dB`,
+    reverb: (v) => `${v}%`, pan8d: (v) => `${v}%`,
+  };
+  const fxInputs = [...document.querySelectorAll('[data-fx]')];
+  for (const input of fxInputs) if (+input.min < 0) input.classList.add('bipolar');
+
+  // Reflect player.fx in the panel (sliders, labels, vinyl box, active preset).
+  function renderFx() {
+    const fx = player.fx;
+    for (const input of fxInputs) {
+      const key = input.dataset.fx;
+      input.value = fx[key];
+      setFill(input);
+      $(`out-${key}`).textContent = FX_UNITS[key](key === 'pitch' ? player.effectivePitch : fx[key]);
+    }
+    $('fx-vinyl').checked = fx.vinyl;
+    $('fx-pitch').disabled = fx.vinyl;
+    if (fx.vinyl) { // show where the pitch lands, even though the slider is locked
+      $('fx-pitch').value = Math.max(-12, Math.min(12, Math.round(player.effectivePitch)));
+      setFill($('fx-pitch'));
+    }
+    const base = window.Player.defaultFx;
+    const active = Object.entries(PRESETS).find(([, p]) =>
+      Object.keys(base).every((k) => (p[k] ?? base[k]) === fx[k]));
+    document.querySelectorAll('#presets .px-btn').forEach((b) => b.classList.toggle('on', !!active && b.textContent === active[0]));
+    $('side').classList.toggle('fx-active', Object.keys(base).some((k) => base[k] !== fx[k]));
+  }
+
+  function setFx(changes) {
+    player.setFx(changes);
+    renderFx();
+    persist();
+  }
+
+  for (const input of fxInputs) {
+    input.addEventListener('input', () => setFx({ [input.dataset.fx]: +input.value }));
+    input.addEventListener('dblclick', () => setFx({ [input.dataset.fx]: window.Player.defaultFx[input.dataset.fx] })); // double-click = reset
+  }
+  $('fx-vinyl').onchange = (e) => setFx({ vinyl: e.target.checked, pitch: 0 });
+  $('btn-fx-reset').onclick = () => { player.resetFx(); renderFx(); persist(); toast('FX RESET'); };
+  for (const name of Object.keys(PRESETS)) {
+    const b = document.createElement('button');
+    b.className = 'px-btn';
+    b.textContent = name;
+    b.onclick = () => { setFx({ ...window.Player.defaultFx, ...PRESETS[name] }); toast(name); };
+    $('presets').append(b);
+  }
+
+  // Side tabs
+  function showPanel(name) {
+    document.querySelectorAll('.side-tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === name));
+    $('panel-lib').hidden = name !== 'lib';
+    $('panel-fx').hidden = name !== 'fx';
+  }
+  document.querySelectorAll('.side-tab').forEach((t) => { t.onclick = () => showPanel(t.dataset.panel); });
+
+  const nudgeFx = (key, delta, min, max) => {
+    const v = Math.round((player.fx[key] + delta) * 100) / 100;
+    setFx({ [key]: Math.max(min, Math.min(max, v)) });
+    toast(`${key.toUpperCase()} ${FX_UNITS[key](key === 'pitch' ? player.effectivePitch : player.fx[key])}`);
+  };
+
   // ---------- keyboard ----------
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' && e.target.type !== 'range') {
@@ -298,7 +384,12 @@
       arrowup: () => nudgeVolume(0.05), arrowdown: () => nudgeVolume(-0.05),
       v: nextVis, t: nextTheme, f: toggleFull,
       s: () => $('btn-shuffle').click(), r: () => $('btn-repeat').click(),
-      '/': () => $('search').focus(),
+      '/': () => { showPanel('lib'); $('search').focus(); },
+      '[': () => nudgeFx('speed', -0.05, 0.5, 2), ']': () => nudgeFx('speed', 0.05, 0.5, 2),
+      '-': () => { if (!player.fx.vinyl) nudgeFx('pitch', -1, -12, 12); },
+      '=': () => { if (!player.fx.vinyl) nudgeFx('pitch', 1, -12, 12); },
+      '0': () => $('btn-fx-reset').click(),
+      x: () => showPanel($('panel-fx').hidden ? 'fx' : 'lib'),
     };
     if (actions[k]) { e.preventDefault(); actions[k](); }
   });
@@ -316,6 +407,8 @@
   }
 
   // ---------- start ----------
+  if (saved.fx) player.setFx({ ...window.Player.defaultFx, ...saved.fx });
+  renderFx();
   setShuffle(state.shuffle);
   setRepeat(state.repeat);
   setVis(state.vis);

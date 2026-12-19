@@ -114,3 +114,31 @@ body.full #layout { grid-template-columns: 1fr; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(80px); background: var(--a); color: var(--bg); padding: 10px 14px; transition: transform .2s steps(4); pointer-events: none; }
 .toast.show { transform: translateX(-50%) translateY(0); }
+
+/* ---------- side tabs: library / FX ---------- */
+.side-tabs { display: flex; gap: 6px; }
+.side-tab { flex: 1; background: var(--bg); border: 0; padding: 9px 6px; color: var(--muted); box-shadow: 0 0 0 2px var(--line); }
+.side-tab.active { color: var(--bg); background: var(--a); box-shadow: 0 0 0 2px var(--a); }
+.side-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
+.side-panel[hidden] { display: none; }
+#side.fx-active .side-tab[data-panel=fx]:not(.active)::after { content: " •"; color: var(--b); }
+
+/* ---------- FX panel ---------- */
+#panel-fx { overflow-y: auto; padding-right: 4px; gap: 8px; }
+.fx-label { margin: 8px 0 0; font-size: 8px; color: var(--muted); letter-spacing: 1px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.presets .px-btn { font-size: 8px; padding: 7px 8px; }
+.fx-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; }
+.fx-row label { font-size: 9px; }
+.fx-row output { font-size: 9px; color: var(--a); text-align: right; }
+.fx-row input[type=range] { grid-column: 1 / -1; width: 100%; }
+.fx-row input[type=range]:disabled { opacity: .4; cursor: not-allowed; }
+.fx-check { display: flex; align-items: center; gap: 8px; font-size: 9px; cursor: pointer; line-height: 1.6; }
+.fx-check small { color: var(--muted); font-size: 7px; }
+.fx-check input { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; background: var(--bg); box-shadow: 0 0 0 2px var(--line); cursor: pointer; flex-shrink: 0; }
+.fx-check input:checked { background: var(--a); box-shadow: 0 0 0 2px var(--a), inset 0 0 0 3px var(--bg); }
+
+/* bipolar sliders (pitch, EQ) fill from the middle */
+input[type=range].bipolar::-webkit-slider-runnable-track {
+  background: linear-gradient(var(--b), var(--b)) var(--from, 50%) 0 / var(--width, 0%) 100% no-repeat, var(--bg);
+}

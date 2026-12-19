@@ -56,12 +56,62 @@
     </section>
 
     <aside id="side" class="bezel">
-      <div class="side-head">
-        <input id="search" placeholder="SEARCH…" autocomplete="off" aria-label="Search">
-        <span id="count" class="count">0</span>
+      <nav class="side-tabs" role="tablist">
+        <button class="side-tab active" data-panel="lib" role="tab">LIBRARY</button>
+        <button class="side-tab" data-panel="fx" role="tab" title="Speed, pitch & effects (X)">FX</button>
+      </nav>
+
+      <div id="panel-lib" class="side-panel">
+        <div class="side-head">
+          <input id="search" placeholder="SEARCH…" autocomplete="off" aria-label="Search">
+          <span id="count" class="count">0</span>
+        </div>
+        <ol id="playlist"></ol>
+        <button id="btn-clear" class="px-btn small-btn" title="Remove all folders from the library">CLEAR LIBRARY</button>
       </div>
-      <ol id="playlist"></ol>
-      <button id="btn-clear" class="px-btn small-btn" title="Remove all folders from the library">CLEAR LIBRARY</button>
+
+      <div id="panel-fx" class="side-panel" hidden>
+        <p class="fx-label">PRESETS</p>
+        <div id="presets" class="presets"></div>
+
+        <div class="fx-row">
+          <label for="fx-speed">SPEED</label><output id="out-speed">1.00x</output>
+          <input id="fx-speed" type="range" min="0.5" max="2" step="0.05" value="1" data-fx="speed">
+        </div>
+        <div class="fx-row">
+          <label for="fx-pitch">PITCH</label><output id="out-pitch">0 st</output>
+          <input id="fx-pitch" type="range" min="-12" max="12" step="1" value="0" data-fx="pitch">
+        </div>
+        <label class="fx-check" title="Pitch follows speed, like a record player">
+          <input id="fx-vinyl" type="checkbox"> VINYL MODE <small>pitch follows speed</small>
+        </label>
+
+        <p class="fx-label">EQUALIZER</p>
+        <div class="fx-row">
+          <label for="fx-bass">BASS</label><output id="out-bass">0 dB</output>
+          <input id="fx-bass" type="range" min="-12" max="12" step="1" value="0" data-fx="bass">
+        </div>
+        <div class="fx-row">
+          <label for="fx-mid">MID</label><output id="out-mid">0 dB</output>
+          <input id="fx-mid" type="range" min="-12" max="12" step="1" value="0" data-fx="mid">
+        </div>
+        <div class="fx-row">
+          <label for="fx-treble">TREBLE</label><output id="out-treble">0 dB</output>
+          <input id="fx-treble" type="range" min="-12" max="12" step="1" value="0" data-fx="treble">
+        </div>
+
+        <p class="fx-label">SPACE</p>
+        <div class="fx-row">
+          <label for="fx-reverb">REVERB</label><output id="out-reverb">0%</output>
+          <input id="fx-reverb" type="range" min="0" max="100" step="5" value="0" data-fx="reverb">
+        </div>
+        <div class="fx-row">
+          <label for="fx-pan8d">8D PAN</label><output id="out-pan8d">0%</output>
+          <input id="fx-pan8d" type="range" min="0" max="100" step="5" value="0" data-fx="pan8d">
+        </div>
+
+        <button id="btn-fx-reset" class="px-btn small-btn" title="Back to normal (0)">RESET FX</button>
+      </div>
     </aside>
   </main>
 
