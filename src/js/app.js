@@ -1,4 +1,4 @@
-// Pixeltape UI: library, playlist, controls, keyboard shortcuts, render loop.
+// Mzika UI: library, playlist, controls, keyboard shortcuts, render loop.
 (() => {
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
@@ -8,7 +8,7 @@
   const canvas = $('vis');
   const ctx = canvas.getContext('2d');
 
-  const saved = JSON.parse(localStorage.getItem('pixeltape') || '{}');
+  const saved = JSON.parse(localStorage.getItem('mzika') || '{}');
   const state = {
     tracks: [],
     order: [],           // play order (track ids), shuffled or not
@@ -22,7 +22,7 @@
   };
   player.volume = saved.volume ?? 0.8;
 
-  const persist = () => localStorage.setItem('pixeltape', JSON.stringify({
+  const persist = () => localStorage.setItem('mzika', JSON.stringify({
     shuffle: state.shuffle, repeat: state.repeat, vis: state.vis, theme: state.theme, volume: player.volume,
   }));
 

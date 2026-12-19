@@ -1,6 +1,6 @@
-# Pixeltape
+# Mzika · مزيكا
 
-**A retro pixel-art music player for your own music files, with visualizers that react to the beat.**
+**A retro pixel-art music player (*mzika* is Darija for music) for your own music files, with visualizers that react to the beat.**
 
 Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installer is a few MB, not 100+.
 

@@ -1,5 +1,5 @@
 [package]
-name = "pixeltape"
+name = "mzika"
 version = "0.1.0"
 description = "A retro pixel-art music player"
 authors = ["Mohamed Reda Laaouj"]
@@ -7,7 +7,7 @@ license = "MIT"
 edition = "2021"
 
 [lib]
-name = "pixeltape_lib"
+name = "mzika_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

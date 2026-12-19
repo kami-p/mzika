@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pixeltape",
+  "productName": "Mzika",
   "version": "0.1.0",
-  "identifier": "com.kamip.pixeltape",
+  "identifier": "com.kamip.mzika",
   "build": {
     "frontendDist": "../src"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Pixeltape",
+        "title": "Mzika",
         "width": 1120,
         "height": 720,
         "minWidth": 860,

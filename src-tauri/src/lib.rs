@@ -1,4 +1,4 @@
-//! Pixeltape's Rust core.
+//! Mzika's Rust core.
 //!
 //! Rust owns everything that touches the disk: picking folders, scanning them for
 //! audio files, reading tags and cover art, and remembering your library.
@@ -212,5 +212,5 @@ pub fn run() {
             track_cover
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Pixeltape");
+        .expect("error while running Mzika");
 }
