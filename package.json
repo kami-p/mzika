@@ -1,0 +1,14 @@
+{
+  "name": "pixeltape",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A retro pixel-art music player with visualizers that react to your music. Tauri (Rust) + Canvas.",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon assets/icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

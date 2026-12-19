@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pixeltape</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-arcade">
+  <header id="topbar">
+    <h1 class="logo">PIXEL<span>TAPE</span></h1>
+    <div class="top-actions">
+      <button id="btn-folder" class="px-btn" title="Add a music folder">+ FOLDER</button>
+      <button id="btn-vis" class="px-btn" title="Change visualizer (V)">VIS: BARS</button>
+      <button id="btn-theme" class="px-btn" title="Change colors (T)">THEME</button>
+      <button id="btn-full" class="px-btn" title="Big visualizer (F)">[ ]</button>
+    </div>
+  </header>
+
+  <main id="layout">
+    <section id="stage">
+      <div id="screen" class="bezel">
+        <canvas id="vis" width="320" height="180"></canvas>
+        <div id="empty" class="empty">
+          <p class="blink">INSERT TAPE</p>
+          <p class="small">Drop a music folder here<br>or click + FOLDER</p>
+        </div>
+      </div>
+
+      <div id="deck" class="bezel">
+        <div class="now">
+          <div id="cover" class="cover"><span>♪</span></div>
+          <div class="now-text">
+            <p id="np-title" class="np-title">NO TAPE</p>
+            <p id="np-artist" class="np-artist">—</p>
+          </div>
+        </div>
+
+        <div class="seek-row">
+          <span id="t-cur" class="time">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+          <span id="t-dur" class="time">0:00</span>
+        </div>
+
+        <div class="controls">
+          <button id="btn-shuffle" class="px-btn toggle" title="Shuffle (S)">SHUF</button>
+          <button id="btn-prev" class="px-btn big" title="Previous (P)">◀◀</button>
+          <button id="btn-play" class="px-btn big play" title="Play / pause (Space)">▶</button>
+          <button id="btn-next" class="px-btn big" title="Next (N)">▶▶</button>
+          <button id="btn-repeat" class="px-btn toggle" title="Repeat (R)">REP: OFF</button>
+          <label class="vol" title="Volume (↑ ↓)">VOL
+            <input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <aside id="side" class="bezel">
+      <div class="side-head">
+        <input id="search" placeholder="SEARCH…" autocomplete="off" aria-label="Search">
+        <span id="count" class="count">0</span>
+      </div>
+      <ol id="playlist"></ol>
+      <button id="btn-clear" class="px-btn small-btn" title="Remove all folders from the library">CLEAR LIBRARY</button>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/visualizers.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
