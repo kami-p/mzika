@@ -83,13 +83,7 @@ src-tauri/
 assets/icon.png         the pixel cassette icon (source)
 ```
 
-## Roadmap
 
-- [ ] Playlists you can save
-- [ ] Equalizer (bass / treble sliders)
-- [ ] Mini player mode (small, always on top)
-- [ ] More visualizers and a custom theme editor
-- [ ] Lyrics (.lrc) synced with the song
 
 ## Credits
 
