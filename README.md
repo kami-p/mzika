@@ -16,7 +16,7 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
   - **3-band EQ** (bass, mid, treble ±12 dB), **reverb**, **8D auto-pan**.
   - **Presets**: Nightcore, Slowed + Reverb, Chipmunk, Deep Voice, Bass Boost, 8D Audio, Lo-fi.
   - The visualizers react to the processed sound. Double-click a slider to reset it.
-- **Your library**: add folders with the button or by dropping them on the window. Reads titles, artists, albums, durations and cover art from tags, and remembers your folders.
+- **Your library**: add folders with the button or by dropping them on the window. Reads titles, artists, albums, durations and cover art from tags, and remembers your folders. **REFRESH** picks up new songs and drops deleted ones.
 - **Player**: play / pause, next / previous, seek, volume, shuffle, repeat (all / one), search.
 - **OS media keys** and the system media overlay.
 - **Synced listening**: start a room, send the 6-letter code to friends, and you all hear the same song at the same moment, on phone or PC, from anywhere. Anyone can pause, skip or seek, or play a song from their own library to become the DJ. See [Synced listening](#synced-listening).
@@ -36,6 +36,7 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 | `S` / `R` | Shuffle / repeat |
 | `/` | Search |
 | `X` | Show / hide the FX panel |
+| `F5` | Refresh the library (new songs in, deleted ones out) |
 | `[` / `]` | Speed −0.05× / +0.05× |
 | `-` / `=` | Pitch −1 / +1 semitone |
 | `0` | Reset all effects |

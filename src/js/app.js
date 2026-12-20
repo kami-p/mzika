@@ -566,6 +566,34 @@
   window.addEventListener('focus', scanIfEmpty);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scanIfEmpty(); });
 
+  // REFRESH: new songs in the library's folders come in, deleted ones go out
+  let refreshing = false;
+  async function refreshLibrary() {
+    if (refreshing) return;
+    refreshing = true;
+    $('btn-refresh').textContent = '…';
+    try {
+      if (isAndroid && !state.tracks.length) addTracks(await invoke('scan_device').catch(() => []));
+      const res = await invoke('refresh_library');
+      const gone = new Set(res.removed);
+      if (gone.size) {
+        state.tracks = state.tracks.filter((t) => !gone.has(t.id));
+        state.order = state.order.filter((id) => !gone.has(id));
+      }
+      const added = addTracks(res.added); // also redraws the list
+      if (!added && gone.size) renderPlaylist();
+      toast(added || gone.size
+        ? [added && `+${added} NEW`, gone.size && `${gone.size} GONE`].filter(Boolean).join(' · ')
+        : 'NO NEW SONGS');
+    } catch (err) {
+      toast(String(err).toUpperCase().slice(0, 60));
+    } finally {
+      refreshing = false;
+      $('btn-refresh').textContent = 'REFRESH';
+    }
+  }
+  $('btn-refresh').onclick = refreshLibrary;
+
   $('btn-clear').onclick = async () => {
     if (!state.tracks.length || !confirm('Remove all folders from the library? (your files are not deleted)')) return;
     await invoke('clear_library');
@@ -684,6 +712,7 @@
       '=': () => { if (!player.fx.vinyl) nudgeFx('pitch', 1, -12, 12); },
       '0': () => $('btn-fx-reset').click(),
       x: () => showPanel($('panel-fx').hidden ? 'fx' : 'lib'),
+      f5: refreshLibrary,
       delete: () => { if (state.current !== null) removeTrack(state.current); },
     };
     if (actions[k]) { e.preventDefault(); actions[k](); }

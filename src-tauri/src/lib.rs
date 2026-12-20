@@ -41,6 +41,7 @@ struct Library {
     folders: Vec<PathBuf>,
     hidden: HashSet<PathBuf>, // songs removed from the list (the files stay on disk)
     files: Vec<PathBuf>,      // single songs added from Android's media index
+    missing: HashSet<PathBuf>, // songs whose file is gone (found by a refresh)
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -338,7 +339,39 @@ async fn restore_library(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Trac
 }
 
 fn visible(lib: &Library) -> Vec<Track> {
-    lib.tracks.iter().zip(&lib.paths).filter(|(_, p)| !lib.hidden.contains(*p)).map(|(t, _)| t.clone()).collect()
+    lib.tracks.iter().zip(&lib.paths).filter(|(_, p)| !lib.hidden.contains(*p) && !lib.missing.contains(*p)).map(|(t, _)| t.clone()).collect()
+}
+
+#[derive(Serialize)]
+struct Refreshed {
+    added: Vec<Track>,   // new songs (and songs whose file came back)
+    removed: Vec<usize>, // ids of songs whose file is gone
+}
+
+/// The REFRESH button: look through the library's folders again for new songs,
+/// and take out the songs whose file was deleted or moved.
+#[tauri::command]
+async fn refresh_library(lib: State<'_, Lib>) -> Result<Refreshed, String> {
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    for i in 0..lib.paths.len() {
+        let path = lib.paths[i].clone();
+        if lib.hidden.contains(&path) {
+            continue;
+        }
+        let exists = path.is_file();
+        if !exists && lib.missing.insert(path.clone()) {
+            removed.push(i);
+        } else if exists && lib.missing.remove(&path) {
+            added.push(lib.tracks[i].clone());
+        }
+    }
+    let folders = lib.folders.clone();
+    added.extend(add_paths(&mut lib, &folders));
+    let files = lib.files.clone();
+    added.extend(add_files(&mut lib, &files));
+    Ok(Refreshed { added, removed })
 }
 
 /// Take one song out of the list (remembered across restarts). The file itself is not touched.
@@ -434,6 +467,7 @@ pub fn run() {
             restore_library,
             remove_track,
             restore_track,
+            refresh_library,
             save_song,
             clear_library,
             track_bytes,
