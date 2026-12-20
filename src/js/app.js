@@ -298,6 +298,21 @@
     document.querySelector('#empty .small').innerHTML = 'Allow access to music,<br>then tap SCAN';
   }
 
+  // Android: custom folder through the system folder picker (MainActivity.kt answers via __mzikaFolderPicked)
+  if (isAndroid && window.MzikaAndroid) {
+    document.body.classList.add('can-pick-folder');
+    $('btn-add-folder').onclick = () => window.MzikaAndroid.pickFolder();
+  }
+  window.__mzikaFolderPicked = async (path, error) => {
+    if (error) return toast(error);
+    if (!path) return; // cancelled
+    try {
+      const added = addTracks(await invoke('add_folder', { path }));
+      const name = path.split('/').filter(Boolean).pop();
+      toast(added ? `+${added} SONGS FROM ${name.toUpperCase()}` : `NO NEW MUSIC IN ${name.toUpperCase()}`);
+    } catch (err) { toast(String(err).toUpperCase()); }
+  };
+
   // Android asks for the music permission when the app opens: once the user answers and
   // comes back to the app, scan again if the library is still empty.
   async function scanIfEmpty() {

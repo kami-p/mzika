@@ -148,6 +148,24 @@ async fn pick_folder(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, 
     scan_device(app, lib).await
 }
 
+/// Android: scan a folder the user chose in the system folder picker (path built by MainActivity.kt).
+/// Only folders on the shared storage are accepted.
+#[cfg(mobile)]
+#[tauri::command]
+async fn add_folder(path: String, app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
+    let folder = PathBuf::from(&path);
+    if !path.starts_with("/storage/") || path.contains("..") {
+        return Err("Pick a folder on the phone or SD card".into());
+    }
+    if !folder.is_dir() {
+        return Err("Can't open that folder (is music access allowed?)".into());
+    }
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let added = add_paths(&mut lib, &[folder]);
+    save_settings(&app, &lib);
+    Ok(added)
+}
+
 /// Scan the standard music folders of this device.
 #[tauri::command]
 async fn scan_device(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
@@ -244,6 +262,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pick_folder,
             scan_device,
+            #[cfg(mobile)]
+            add_folder,
             restore_library,
             clear_library,
             track_bytes,

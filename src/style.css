@@ -205,3 +205,8 @@ body.simple #btn-mode { color: var(--bg); background: var(--a); }
   .logo { font-size: 12px; }
   .time { width: 34px; }
 }
+
+/* library buttons: "+ FOLDER" only exists on Android (desktop has it in the top bar) */
+.lib-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+#btn-add-folder { display: none; }
+body.can-pick-folder #btn-add-folder { display: inline-block; }
