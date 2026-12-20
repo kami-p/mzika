@@ -4,7 +4,7 @@
 // they keep it in memory only (never saved) and follow the host's play/pause/seek.
 (() => {
   // Your relay address after `npx wrangler deploy` in sync-server/ (can also be set in the SYNC tab).
-  const DEFAULT_SERVER = '';
+  const DEFAULT_SERVER = 'https://mzika-sync.kami-p.workers.dev';
 
   const CHUNK = 192 * 1024;          // song bytes per WebSocket message
   const DRIFT = 0.25;                // seconds of drift we put up with before seeking
