@@ -184,3 +184,24 @@ input[type=range].bipolar::-webkit-slider-runnable-track {
   .px-btn.on:hover, .px-btn.play:hover { color: var(--bg); }
   #courses li:hover, #playlist li:hover { background: none; }
 }
+
+/* ---------- list mode: no visualizer, just player + list / FX ---------- */
+body.simple #screen, body.simple #btn-vis, body.simple #btn-full { display: none; }
+body.simple #layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+body.simple #btn-mode { color: var(--bg); background: var(--a); }
+@media (min-width: 721px) {
+  body.simple #layout { max-width: 760px; width: 100%; margin: 0 auto; }
+}
+
+/* small phones (320–380 px wide) */
+@media (max-width: 380px) {
+  #layout, body.simple #layout { grid-template-columns: minmax(0, 1fr); padding-left: 8px; padding-right: 8px; }
+  .bezel { margin: 3px; }
+  .controls { gap: 4px; }
+  .controls .px-btn { font-size: 7px; padding: 9px 5px; }
+  .px-btn.big { font-size: 10px; padding: 10px 9px; }
+  .px-btn.play { min-width: 44px; }
+  .top-actions .px-btn { font-size: 7px; padding: 7px 5px; }
+  .logo { font-size: 12px; }
+  .time { width: 34px; }
+}

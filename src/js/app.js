@@ -22,12 +22,14 @@
     theme: Visualizers.palettes.includes(saved.theme) ? saved.theme : 'arcade',
     filter: '',
     seeking: false,
+    simple: !!saved.simple, // list mode: no visualizer
   };
   player.volume = saved.volume ?? 0.8;
 
   const persist = () => localStorage.setItem('mzika', JSON.stringify({
     shuffle: state.shuffle, repeat: state.repeat, vis: state.vis, theme: state.theme, volume: player.volume,
     fx: player.fx,
+    simple: state.simple,
   }));
 
   // ---------- helpers ----------
@@ -244,8 +246,19 @@
   };
   $('btn-theme').onclick = nextTheme;
 
-  const toggleFull = () => document.body.classList.toggle('full');
+  const toggleFull = () => { if (!state.simple) document.body.classList.toggle('full'); };
   $('btn-full').onclick = toggleFull;
+
+  // List mode: just the player, the music list and FX (handy on phones, saves battery too).
+  function setSimple(on) {
+    state.simple = on;
+    document.body.classList.toggle('simple', on);
+    if (on) document.body.classList.remove('full');
+    $('btn-mode').textContent = on ? 'VIS' : 'LIST';
+    $('btn-mode').title = on ? 'Show the visualizer (L)' : 'List mode: hide the visualizer (L)';
+    persist();
+  }
+  $('btn-mode').onclick = () => setSimple(!state.simple);
 
   const vol = $('volume');
   vol.value = Math.round(player.volume * 100);
@@ -400,7 +413,7 @@
       ' ': togglePlay, n: () => step(1), p: () => step(-1),
       arrowright: () => { player.time += 5; }, arrowleft: () => { player.time -= 5; },
       arrowup: () => nudgeVolume(0.05), arrowdown: () => nudgeVolume(-0.05),
-      v: nextVis, t: nextTheme, f: toggleFull,
+      v: nextVis, t: nextTheme, f: toggleFull, l: () => setSimple(!state.simple),
       s: () => $('btn-shuffle').click(), r: () => $('btn-repeat').click(),
       '/': () => { showPanel('lib'); $('search').focus(); },
       '[': () => nudgeFx('speed', -0.05, 0.5, 2), ']': () => nudgeFx('speed', 0.05, 0.5, 2),
@@ -415,7 +428,7 @@
   // ---------- render loop ----------
   function frame(ms) {
     const t = ms / 1000;
-    Visualizers.draw(ctx, state.vis, player.sample(), t, state.theme);
+    if (!state.simple) Visualizers.draw(ctx, state.vis, player.sample(), t, state.theme); // no drawing in list mode
     if (!state.seeking && player.duration) {
       seek.value = Math.round((player.time / player.duration) * 1000);
       setFill(seek);
@@ -431,6 +444,7 @@
   setRepeat(state.repeat);
   setVis(state.vis);
   setTheme(state.theme);
+  setSimple(state.simple);
   renderPlaylist();
   requestAnimationFrame(frame);
   invoke('restore_library')
