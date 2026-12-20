@@ -40,11 +40,10 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
   };
   const byId = (id) => state.tracks.find((t) => t.id === id);
-  // synced listening (sync.js): while listening to someone else's room, the host is in control
+  // synced listening (sync.js): while someone else is the DJ, our controls are sent to their app
   let sync = null;
-  let guestSong = null; // the host's song while we listen along
-  const isGuest = () => !!(sync && sync.isGuest());
-  const hostInControl = () => { toast('THE HOST CONTROLS THE MUSIC'); };
+  let djSong = null; // the DJ's song while we listen along
+  const isGuest = () => !!(sync && sync.following());
   let toastTimer;
   // toast(msg) or toast(msg, { label: 'UNDO', fn }) for a toast with a button
   function toast(msg, action) {
@@ -222,9 +221,12 @@
   }
 
   async function playTrack(id) {
-    if (isGuest()) return hostInControl();
     const track = byId(id);
     if (!track) return;
+    if (sync && sync.inRoom() && !sync.isDj()) { // picking one of our songs in a room = we're the DJ now
+      sync.takeOver();
+      toast("YOU'RE THE DJ NOW");
+    }
     state.current = id;
     $('np-title').textContent = track.title;
     $('np-artist').textContent = [track.artist, track.album].filter(Boolean).join(' · ') || '—';
@@ -242,7 +244,7 @@
   }
 
   function step(dir, auto = false) {
-    if (isGuest()) return auto ? undefined : hostInControl();
+    if (isGuest()) return auto ? undefined : sync.command(dir > 0 ? 'next' : 'prev');
     if (!state.order.length) return;
     if (state.current === null) return playTrack(state.order[0]);
     // "previous" restarts the song if we're more than 3 seconds in, like real players
@@ -256,7 +258,7 @@
   }
 
   async function togglePlay() {
-    if (isGuest()) return hostInControl();
+    if (isGuest()) return sync.command('toggle');
     if (!state.tracks.length) return;
     if (!player.hasSource) return step(1);
     if (player.paused) await player.play().catch((e) => toast(String(e)));
@@ -266,7 +268,7 @@
   player.addEventListener('play', () => { $('btn-play').textContent = '❚❚'; });
   player.addEventListener('pause', () => { $('btn-play').textContent = '▶'; });
   player.addEventListener('ended', () => {
-    if (isGuest()) return; // the host decides what's next
+    if (isGuest()) return; // the DJ's app decides what's next
     if (state.repeat === 'one') { player.time = 0; player.play(); }
     else step(1, true);
   });
@@ -293,7 +295,7 @@
   const androidMedia = isAndroid && window.MzikaAndroid && window.MzikaAndroid.mediaUpdate ? window.MzikaAndroid : null;
   function mediaPush() {
     if (!androidMedia) return;
-    const t = isGuest() ? guestSong : state.current !== null ? byId(state.current) : null;
+    const t = isGuest() ? djSong : state.current !== null ? byId(state.current) : null;
     androidMedia.mediaUpdate(
       t ? t.title : '', t ? [t.artist, t.album].filter(Boolean).join(' · ') : '',
       !!t && !player.paused, player.duration || (t ? t.duration : 0), player.time || 0, player.fx.speed || 1,
@@ -313,7 +315,12 @@
   if (androidMedia) {
     for (const ev of ['play', 'pause', 'loadedmetadata', 'seeked', 'ratechange']) player.addEventListener(ev, mediaPush);
     window.__mzikaMedia = (action, value) => {
-      if (isGuest()) return; // the host controls the music
+      if (isGuest()) { // send it to the DJ's app
+        if (action === 'play' || action === 'pause') sync.command('toggle');
+        else if (action === 'next' || action === 'prev') sync.command(action);
+        else if (action === 'seek') sync.command('seek', value);
+        return;
+      }
       if (action === 'play') { if (player.paused) togglePlay(); }
       else if (action === 'pause') { if (!player.paused) player.pause(); }
       else if (action === 'next') step(1);
@@ -329,48 +336,59 @@
     currentTrack: () => (state.current !== null ? byId(state.current) : null),
     onFxChanged: () => renderFx(),
     onNeedServer: () => { showPanel('sync'); $('sync-server-box').open = true; $('sync-server').focus(); },
-    onGuestStart: () => {
+    // someone else is the DJ: stop our own music, show theirs
+    onFollowStart: () => {
       player.pause();
       state.current = null;
       renderPlaylist();
-      document.body.classList.add('sync-guest');
     },
-    onGuestSong: (song, downloading) => {
-      guestSong = song;
-      $('np-title').textContent = song ? song.title : 'WAITING FOR THE HOST…';
+    onFollowSong: (song, downloading) => {
+      djSong = song;
+      if (!song) { // nothing playing (or the DJ left): drop their song
+        player.audio.removeAttribute('src');
+        player.audio.load();
+      }
+      $('np-title').textContent = song ? song.title : 'WAITING FOR MUSIC…';
       $('np-artist').textContent = song ? (downloading ? 'DOWNLOADING…' : [song.artist, song.album].filter(Boolean).join(' · ') || '—') : '—';
       $('t-dur').textContent = fmt(song ? song.duration : 0);
       $('cover').classList.remove('has-art');
       $('cover').style.backgroundImage = '';
       mediaPush();
     },
-    onGuestEnd: () => {
-      guestSong = null;
-      player.audio.removeAttribute('src'); // drop the host's song
+    onFollowEnd: () => {
+      djSong = null;
+      player.audio.removeAttribute('src'); // drop the DJ's song
       player.audio.load();
-      document.body.classList.remove('sync-guest');
       $('np-title').textContent = 'NO TAPE';
       $('np-artist').textContent = '—';
       $('t-dur').textContent = '0:00';
       mediaPush();
     },
+    // we're the DJ and someone in the room pressed a control
+    onCommand: (action, value) => {
+      if (action === 'toggle') togglePlay();
+      else if (action === 'next') step(1);
+      else if (action === 'prev') step(-1);
+      else if (action === 'seek') player.time = value;
+    },
     onStatus: (st) => {
-      $('side').classList.toggle('sync-active', !!st.role);
-      $('sync-off').hidden = !!st.role;
-      $('sync-on').hidden = !st.role;
-      if (!st.role) return;
+      $('side').classList.toggle('sync-active', st.inRoom);
+      $('sync-off').hidden = st.inRoom;
+      $('sync-on').hidden = !st.inRoom;
+      if (!st.inRoom) return;
       $('sync-code-big').textContent = st.code;
-      $('sync-role').textContent = st.role === 'host' ? 'YOUR ROOM' : 'LISTENING ALONG';
-      $('btn-sync-copy').hidden = st.role !== 'host';
+      $('sync-role').textContent = !st.connected ? 'ROOM' : st.isDj ? "YOU'RE THE DJ" : st.hasDj ? 'LISTENING ALONG' : 'NO DJ RIGHT NOW';
+      const others = Math.max(0, st.members - 1);
       $('sync-info').textContent = !st.connected ? 'CONNECTING…'
-        : st.role === 'host'
-          ? (st.listeners ? `${st.listeners} LISTENING WITH YOU. PLAY ANY SONG.` : 'SEND THIS CODE TO A FRIEND. THEY TYPE IT IN SYNC → JOIN.')
-          : 'THE HOST PICKS THE MUSIC. YOUR VOLUME AND EQ ARE YOURS.';
+        : !others ? 'SEND THIS CODE TO A FRIEND. THEY TYPE IT IN SYNC → JOIN.'
+        : st.isDj ? `${others} LISTENING WITH YOU. THEY CAN PAUSE, SKIP OR PLAY THEIR OWN SONGS TOO.`
+        : st.hasDj ? 'PLAY / PAUSE / NEXT / SEEK CONTROL THE ROOM. PICK A SONG IN YOUR LIBRARY TO BE THE DJ.'
+        : 'PICK A SONG IN YOUR LIBRARY TO BE THE DJ.';
       $('sync-bar').hidden = st.download === null;
       if (st.download !== null) $('sync-bar').firstElementChild.style.width = `${Math.round(st.download * 100)}%`;
     },
   });
-  for (const ev of ['play', 'pause', 'seeked', 'ratechange', 'loadedmetadata']) player.addEventListener(ev, () => sync.hostChanged());
+  for (const ev of ['play', 'pause', 'seeked', 'ratechange', 'loadedmetadata']) player.addEventListener(ev, () => sync.changed());
   $('btn-sync-host').onclick = () => sync.host();
   $('btn-sync-join').onclick = () => sync.join($('sync-code').value);
   $('sync-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') sync.join($('sync-code').value); });
@@ -460,8 +478,9 @@
   });
   seek.addEventListener('change', () => {
     state.seeking = false;
-    if (isGuest()) return hostInControl();
-    player.time = (seek.value / 1000) * player.duration;
+    const t = (seek.value / 1000) * player.duration;
+    if (isGuest()) return sync.command('seek', t);
+    player.time = t;
   });
 
   $('search').addEventListener('input', (e) => { state.filter = e.target.value; renderPlaylist(); });

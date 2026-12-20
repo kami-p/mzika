@@ -19,7 +19,7 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 - **Your library**: add folders with the button or by dropping them on the window. Reads titles, artists, albums, durations and cover art from tags, and remembers your folders.
 - **Player**: play / pause, next / previous, seek, volume, shuffle, repeat (all / one), search.
 - **OS media keys** and the system media overlay.
-- **Synced listening**: start a room, send the 6-letter code to a friend, and you both hear the same song at the same moment, on phone or PC, from anywhere. The host streams the song to the listeners (kept in memory, never saved) and they follow play / pause / seek / next. See [Synced listening](#synced-listening).
+- **Synced listening**: start a room, send the 6-letter code to friends, and you all hear the same song at the same moment, on phone or PC, from anywhere. Anyone can pause, skip or seek, or play a song from their own library to become the DJ. See [Synced listening](#synced-listening).
 - Formats: MP3, FLAC, WAV, OGG, Opus, M4A, AAC.
 
 ## Keyboard shortcuts
@@ -107,9 +107,12 @@ On Android, the music controls also show in the notification bar, on the lock sc
 
 Open the **SYNC** tab:
 
-- **START A ROOM** gives you a 6-letter code. Send it to a friend; up to 8 people can join.
-- Your friend types the code and taps **JOIN**. Whatever you play, they hear at the same moment (within a few hundredths of a second). The host is in control; listeners keep their own volume and EQ.
-- Songs are streamed from the host's device to the listeners, so a new song takes a few seconds to start on their side (depends on the host's upload speed). Nothing is saved on the listener's device.
+- **START A ROOM** gives you a 6-letter code. Send it to friends; up to 9 people per room.
+- They type the code and tap **JOIN**. Everyone hears the same song at the same moment (within a few hundredths of a second).
+- Whoever's music is playing is the **DJ**. Anyone in the room can press **play / pause, next / previous** or **seek**: the DJ's app does it and everyone follows.
+- **Pick a song in your own library** to become the DJ: your song is streamed to everyone else.
+- Everyone keeps their own volume and EQ. Songs are streamed, never saved on the listeners' devices; a new song takes a few seconds to start for them (depends on the DJ's upload speed).
+- The room stays open while anyone is in it. If the DJ leaves, the music pauses until someone plays a song.
 
 It goes through a tiny relay server you host yourself, for free, on Cloudflare Workers: see [`sync-server/`](sync-server/README.md). Deploy it once, then paste its address in **SYNC → SERVER** (or set `DEFAULT_SERVER` in `src/js/sync.js` before building, so everyone with your build uses it).
 

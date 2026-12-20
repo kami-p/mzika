@@ -1,14 +1,15 @@
-// Mzika synced listening: a tiny relay between one host and its listeners.
+// Mzika synced listening: a tiny relay between the people in a room.
 //
-//   wss://<worker>/room/<CODE>?role=host|guest
+//   wss://<worker>/room/<CODE>?role=host   create a room
+//   wss://<worker>/room/<CODE>?role=guest  join one
 //
-// One Durable Object per room code. The host's messages go to every listener
-// (JSON with a "to" field only to that listener); a listener's messages go to the
-// host only, tagged with "from". Song bytes are binary frames from the host.
-// Nothing is stored: when the host leaves, the room is gone.
+// One Durable Object per room code. Every message goes to everyone else in the room
+// (JSON with a "to" field only to that member), JSON tagged with the sender's "from".
+// Song bytes are binary frames. Nothing is stored: when the last person leaves,
+// the room is gone. Who is the DJ is worked out by the apps themselves.
 import { DurableObject } from 'cloudflare:workers';
 
-const MAX_GUESTS = 8;
+const MAX_MEMBERS = 9;
 const CODE = /^\/room\/([A-Z0-9]{4,8})$/;
 
 export default {
@@ -23,65 +24,56 @@ export default {
 };
 
 export class Room extends DurableObject {
-  live(tag) { return this.ctx.getWebSockets(tag).filter((w) => !(w.deserializeAttachment() || {}).refused); }
-  host() { return this.live('host')[0]; }
-  guests() { return this.live('guest'); }
+  live() { return this.ctx.getWebSockets().filter((w) => !(w.deserializeAttachment() || {}).refused); }
+  others(ws) { return this.live().filter((w) => w !== ws); }
 
   async fetch(req) {
-    const role = new URL(req.url).searchParams.get('role') === 'host' ? 'host' : 'guest';
+    const create = new URL(req.url).searchParams.get('role') === 'host';
     const [client, server] = Object.values(new WebSocketPair());
     const id = crypto.randomUUID().slice(0, 8);
-    this.ctx.acceptWebSocket(server, [role, id]);
-    server.serializeAttachment({ role, id });
+    this.ctx.acceptWebSocket(server, [id]);
+    server.serializeAttachment({ id });
 
+    const others = this.others(server);
     const refuse = (msg) => {
-      server.serializeAttachment({ role, id, refused: true });
+      server.serializeAttachment({ id, refused: true });
       server.send(JSON.stringify({ t: 'error', msg })); // the app hangs up when it reads this
     };
-    const host = this.host();
-    if (role === 'host' && this.live('host').length > 1) refuse('THAT ROOM CODE IS TAKEN');
-    else if (role === 'guest' && !host) refuse('NO ROOM WITH THAT CODE');
-    else if (role === 'guest' && this.guests().length > MAX_GUESTS) refuse('ROOM IS FULL');
+    if (create && others.length) refuse('THAT ROOM CODE IS TAKEN');
+    else if (!create && !others.length) refuse('NO ROOM WITH THAT CODE');
+    else if (others.length >= MAX_MEMBERS) refuse('ROOM IS FULL');
     else {
-      server.send(JSON.stringify({ t: 'hello', id, role }));
-      if (role === 'guest') host.send(JSON.stringify({ t: 'join', from: id, n: this.guests().length }));
+      const n = others.length + 1;
+      server.send(JSON.stringify({ t: 'hello', id, n }));
+      for (const o of others) safeSend(o, JSON.stringify({ t: 'join', from: id, n }));
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(ws, msg) {
-    const { role, id } = ws.deserializeAttachment() || {};
-    if (role === 'host') {
-      if (typeof msg !== 'string') { // song bytes: to every listener
-        for (const g of this.guests()) safeSend(g, msg);
-        return;
-      }
-      let to = null;
-      try { to = JSON.parse(msg).to || null; } catch { return; }
-      for (const g of to ? this.ctx.getWebSockets(to) : this.guests()) safeSend(g, msg);
-    } else if (role === 'guest') {
-      if (typeof msg !== 'string' || msg.length > 4096) return;
-      let data;
-      try { data = JSON.parse(msg); } catch { return; }
-      const host = this.host();
-      if (host) safeSend(host, JSON.stringify({ ...data, from: id }));
+    const { id, refused } = ws.deserializeAttachment() || {};
+    if (refused || !id) return;
+    if (typeof msg !== 'string') { // song bytes
+      for (const o of this.others(ws)) safeSend(o, msg);
+      return;
     }
+    if (msg.length > 8192) return;
+    let data;
+    try { data = JSON.parse(msg); } catch { return; }
+    const out = JSON.stringify({ ...data, from: id });
+    const targets = data.to ? this.ctx.getWebSockets(String(data.to)) : this.others(ws);
+    for (const t of targets) if (t !== ws) safeSend(t, out);
   }
 
   webSocketClose(ws) { this.gone(ws); }
   webSocketError(ws) { this.gone(ws); }
 
   gone(ws) {
-    const { role, id, refused } = ws.deserializeAttachment() || {};
+    const { id, refused } = ws.deserializeAttachment() || {};
     try { ws.close(1000, 'bye'); } catch { /* already closed */ }
     if (refused) return;
-    if (role === 'host') {
-      for (const g of this.guests()) { safeSend(g, JSON.stringify({ t: 'end' })); try { g.close(1000, 'host left'); } catch { /* */ } }
-    } else if (role === 'guest') {
-      const host = this.host();
-      const n = this.guests().filter((g) => g !== ws).length;
-      if (host) safeSend(host, JSON.stringify({ t: 'leave', from: id, n }));
-    }
+    const others = this.others(ws);
+    for (const o of others) safeSend(o, JSON.stringify({ t: 'leave', from: id, n: others.length }));
   }
 }
 

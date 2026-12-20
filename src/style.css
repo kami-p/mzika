@@ -146,8 +146,6 @@ body.full #layout { grid-template-columns: 1fr; }
 .sync-server input:focus { box-shadow: 0 0 0 2px var(--a); }
 #sync-code { flex: 1; min-width: 0; background: var(--bg); color: var(--text); font: inherit; border: 0; padding: 9px 10px; box-shadow: 0 0 0 2px var(--line); outline: none; }
 #sync-code:focus { box-shadow: 0 0 0 2px var(--a); }
-body.sync-guest #btn-prev, body.sync-guest #btn-next, body.sync-guest #btn-play, body.sync-guest #seek,
-body.sync-guest #btn-shuffle, body.sync-guest #btn-repeat { opacity: .4; }
 
 /* ---------- FX panel ---------- */
 #panel-fx { overflow-y: auto; padding-right: 4px; gap: 8px; }
