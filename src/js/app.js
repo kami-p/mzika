@@ -378,13 +378,16 @@
     document.body.classList.add('can-pick-folder');
     $('btn-add-folder').onclick = () => window.MzikaAndroid.pickFolder();
   }
-  window.__mzikaFolderPicked = async (path, error) => {
+  window.__mzikaFolderPicked = async (path, error, files) => {
     if (error) return toast(error);
     if (!path) return; // cancelled
+    const name = (path.split('/').filter(Boolean).pop() || 'FOLDER').toUpperCase();
     try {
-      const added = addTracks(await invoke('add_folder', { path }));
-      const name = path.split('/').filter(Boolean).pop();
-      toast(added ? `+${added} SONGS FROM ${name.toUpperCase()}` : `NO NEW MUSIC IN ${name.toUpperCase()}`);
+      const res = await invoke('add_folder', { path, files: files || [] });
+      const added = addTracks(res.added);
+      if (added) toast(`+${added} SONGS FROM ${name}`);
+      else if (res.found) toast(`${name}: ALREADY IN YOUR LIST (${res.found} SONGS)`);
+      else toast(`NO MUSIC FOUND IN ${name}`);
     } catch (err) { toast(String(err).toUpperCase()); }
   };
 

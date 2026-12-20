@@ -7,12 +7,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -21,16 +23,49 @@ class MainActivity : TauriActivity() {
   // System folder picker. The chosen folder is turned into a normal path that Rust can scan
   // (the music permission lets the app read audio files anywhere on the shared storage).
   private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-    val path = uri?.let { treeUriToPath(it) }
-    val error = when {
-      uri == null -> ""                       // cancelled
-      path == null -> "PICK A FOLDER ON THE PHONE OR SD CARD"
-      else -> ""
+    if (uri == null) return@registerForActivityResult // cancelled
+    val path = treeUriToPath(uri)
+    if (path == null) {
+      sendPicked("", "PICK A FOLDER ON THE PHONE OR SD CARD", JSONArray())
+      return@registerForActivityResult
     }
+    // Android's own music index for that folder: works even where listing the folder directly doesn't.
+    Thread {
+      val files = JSONArray()
+      try { audioFilesUnder(path).forEach { files.put(it) } } catch (_: Exception) { }
+      sendPicked(path, "", files)
+    }.start()
+  }
+
+  private fun sendPicked(path: String, error: String, files: JSONArray) {
     val js = "window.__mzikaFolderPicked && window.__mzikaFolderPicked(" +
-      JSONObject.quote(path ?: "") + "," + JSONObject.quote(error) + ")"
+      JSONObject.quote(path) + "," + JSONObject.quote(error) + "," + files.toString() + ")"
     runOnUiThread { webView?.evaluateJavascript(js, null) }
   }
+
+  // Every audio file the media index knows under `folder` (subfolders included).
+  @Suppress("DEPRECATION") // DATA is still filled in and readable with the music permission
+  private fun audioFilesUnder(folder: String): List<String> {
+    val prefix = folder.trimEnd('/') + "/"
+    val out = mutableListOf<String>()
+    contentResolver.query(
+      MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+      arrayOf(MediaStore.Audio.Media.DATA), null, null, null
+    )?.use { c ->
+      val col = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+      while (c.moveToNext()) {
+        val p = c.getString(col) ?: continue
+        if (p.startsWith(prefix, ignoreCase = true)) out.add(p)
+      }
+    }
+    return out
+  }
+
+  private fun musicPermission() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+    Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+  private fun hasMusicPermission() =
+    ContextCompat.checkSelfPermission(this, musicPermission()) == PackageManager.PERMISSION_GRANTED
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -50,31 +85,41 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun pickFolder() {
-      runOnUiThread { folderPicker.launch(null) }
+      runOnUiThread {
+        if (!hasMusicPermission()) {
+          ActivityCompat.requestPermissions(this@MainActivity, arrayOf(musicPermission()), 1)
+          sendPicked("", "ALLOW MUSIC ACCESS, THEN TRY AGAIN", JSONArray())
+        } else {
+          folderPicker.launch(null)
+        }
+      }
     }
   }
 
   // content://com.android.externalstorage.documents/tree/primary%3AMusic%2FRap -> /storage/emulated/0/Music/Rap
   private fun treeUriToPath(uri: Uri): String? {
-    if (uri.authority != "com.android.externalstorage.documents") return null
     val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null // "primary:Music/Rap"
-    val volume = docId.substringBefore(':')
-    val relative = docId.substringAfter(':', "")
-    val base = if (volume.equals("primary", ignoreCase = true))
-      Environment.getExternalStorageDirectory().absolutePath
-    else
-      "/storage/$volume" // SD card or USB drive, e.g. /storage/1A2B-3C4D
-    return if (relative.isEmpty()) base else "$base/$relative"
+    val storage = Environment.getExternalStorageDirectory().absolutePath
+    when (uri.authority) {
+      "com.android.externalstorage.documents" -> {
+        val volume = docId.substringBefore(':')
+        val relative = docId.substringAfter(':', "").trim('/')
+        val base = if (volume.equals("primary", ignoreCase = true)) storage
+          else "/storage/$volume" // SD card or USB drive, e.g. /storage/1A2B-3C4D
+        return if (relative.isEmpty()) base else "$base/$relative"
+      }
+      // "Downloads" shortcut in the picker
+      "com.android.providers.downloads.documents" -> return when {
+        docId == "downloads" -> "$storage/${Environment.DIRECTORY_DOWNLOADS}"
+        docId.startsWith("raw:") -> docId.removePrefix("raw:").takeIf { it.startsWith("/storage/") }
+        else -> null
+      }
+      else -> return null
+    }
   }
 
   // Ask once for access to the music on the phone. The web side rescans when the app regains focus.
   private fun requestMusicPermission() {
-    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-      Manifest.permission.READ_MEDIA_AUDIO
-    else
-      Manifest.permission.READ_EXTERNAL_STORAGE
-    if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
-      ActivityCompat.requestPermissions(this, arrayOf(permission), 1)
-    }
+    if (!hasMusicPermission()) ActivityCompat.requestPermissions(this, arrayOf(musicPermission()), 1)
   }
 }

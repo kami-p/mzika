@@ -40,6 +40,7 @@ struct Library {
     paths: Vec<PathBuf>, // paths[i] belongs to tracks[i]
     folders: Vec<PathBuf>,
     hidden: HashSet<PathBuf>, // songs removed from the list (the files stay on disk)
+    files: Vec<PathBuf>,      // single songs added from Android's media index
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -47,6 +48,10 @@ struct Settings {
     folders: Vec<PathBuf>,
     #[serde(default)]
     hidden: Vec<PathBuf>,
+    /// Songs Android's media index found in picked folders (re-added on start even if the
+    /// folder itself can't be listed).
+    #[serde(default)]
+    files: Vec<PathBuf>,
 }
 
 type Lib = Mutex<Library>;
@@ -90,19 +95,42 @@ fn add_paths(lib: &mut Library, roots: &[PathBuf]) -> Vec<Track> {
             .collect();
         found.sort();
         for path in found {
-            if lib.hidden.contains(&path) || lib.paths.contains(&path) {
-                continue;
+            if let Some(track) = push_track(lib, path) {
+                added.push(track);
             }
-            let track = read_track(lib.tracks.len(), &path);
-            lib.paths.push(path);
-            lib.tracks.push(track.clone());
-            added.push(track);
         }
         if root.is_dir() && !lib.folders.contains(root) {
             lib.folders.push(root.clone());
         }
     }
     added
+}
+
+/// Add one file unless it is already there or was removed by the user.
+fn push_track(lib: &mut Library, path: PathBuf) -> Option<Track> {
+    if lib.hidden.contains(&path) || lib.paths.contains(&path) {
+        return None;
+    }
+    let track = read_track(lib.tracks.len(), &path);
+    lib.paths.push(path);
+    lib.tracks.push(track.clone());
+    Some(track)
+}
+
+/// Single files (from Android's media index): only real audio files on the shared storage.
+fn add_files(lib: &mut Library, files: &[PathBuf]) -> Vec<Track> {
+    let mut files: Vec<PathBuf> = files
+        .iter()
+        .filter(|p| p.starts_with("/storage/") && !p.to_string_lossy().contains("..") && is_audio(p) && p.is_file())
+        .cloned()
+        .collect();
+    files.sort();
+    files.into_iter().filter_map(|p| {
+        if !lib.files.contains(&p) {
+            lib.files.push(p.clone());
+        }
+        push_track(lib, p)
+    }).collect()
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -116,7 +144,7 @@ fn save_settings(app: &AppHandle, lib: &Library) {
         }
         let mut hidden: Vec<PathBuf> = lib.hidden.iter().cloned().collect();
         hidden.sort();
-        let settings = Settings { folders: lib.folders.clone(), hidden };
+        let settings = Settings { folders: lib.folders.clone(), hidden, files: lib.files.clone() };
         if let Ok(json) = serde_json::to_string_pretty(&settings) {
             let _ = std::fs::write(path, json);
         }
@@ -158,18 +186,30 @@ async fn pick_folder(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, 
 /// Only folders on the shared storage are accepted.
 #[cfg(mobile)]
 #[tauri::command]
-async fn add_folder(path: String, app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
+async fn add_folder(path: String, files: Option<Vec<String>>, app: AppHandle, lib: State<'_, Lib>) -> Result<FolderResult, String> {
     let folder = PathBuf::from(&path);
     if !path.starts_with("/storage/") || path.contains("..") {
         return Err("Pick a folder on the phone or SD card".into());
     }
-    if !folder.is_dir() {
-        return Err("Can't open that folder (is music access allowed?)".into());
-    }
+    let files: Vec<PathBuf> = files.unwrap_or_default().into_iter().map(PathBuf::from).collect();
     let mut lib = lib.lock().map_err(|e| e.to_string())?;
-    let added = add_paths(&mut lib, &[folder]);
+    let mut added = add_paths(&mut lib, &[folder.clone()]);
+    added.extend(add_files(&mut lib, &files));
+    // how many songs of this folder are in the list now (new or already there)
+    // (Android's shared storage ignores letter case, so compare without it)
+    let prefix = format!("{}/", path.trim_end_matches('/').to_lowercase());
+    let found = lib.paths.iter()
+        .filter(|p| !lib.hidden.contains(*p) && p.to_string_lossy().to_lowercase().starts_with(&prefix))
+        .count();
     save_settings(&app, &lib);
-    Ok(added)
+    Ok(FolderResult { added, found })
+}
+
+#[cfg(mobile)]
+#[derive(Serialize)]
+struct FolderResult {
+    added: Vec<Track>,
+    found: usize,
 }
 
 /// Scan the standard music folders of this device.
@@ -199,6 +239,7 @@ async fn restore_library(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Trac
     let mut lib = lib.lock().map_err(|e| e.to_string())?;
     lib.hidden.extend(settings.hidden);
     add_paths(&mut lib, &folders);
+    add_files(&mut lib, &settings.files);
     Ok(visible(&lib))
 }
 
