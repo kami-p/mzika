@@ -35,6 +35,7 @@
             <p id="np-title" class="np-title">NO TAPE</p>
             <p id="np-artist" class="np-artist">—</p>
           </div>
+          <button id="btn-save" class="px-btn small-btn now-save" hidden title="Save the DJ's song on your device">SAVE</button>
         </div>
 
         <div class="seek-row">
@@ -135,6 +136,10 @@
           <div id="sync-code-big" class="sync-code">------</div>
           <p id="sync-info" class="sync-help"></p>
           <div id="sync-bar" class="sync-bar" hidden><i></i></div>
+          <button id="btn-sync-save" class="px-btn" hidden title="Save this song on your device and add it to your library">SAVE THIS SONG</button>
+          <label id="sync-allow-save-row" class="fx-check" hidden title="Listeners can save the songs you play">
+            <input id="sync-allow-save" type="checkbox" checked> ALLOW SAVING <small>listeners can keep your songs</small>
+          </label>
           <div class="sync-actions">
             <button id="btn-sync-copy" class="px-btn small-btn">COPY CODE</button>
             <button id="btn-sync-leave" class="px-btn small-btn">LEAVE</button>

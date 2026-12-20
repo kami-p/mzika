@@ -130,6 +130,8 @@ body.full #layout { grid-template-columns: 1fr; }
 #side.sync-active .side-tab[data-panel=sync]:not(.active)::after { content: " •"; color: var(--b); }
 
 /* ---------- synced listening ---------- */
+.now-save { margin-left: auto; flex-shrink: 0; align-self: center; }
+.now-save[hidden], #btn-sync-save[hidden], #sync-allow-save-row[hidden] { display: none; }
 .sync-box { display: flex; flex-direction: column; gap: 10px; }
 .sync-box[hidden] { display: none; }
 .sync-help { font-size: 9px; line-height: 1.8; color: var(--muted); margin: 0; }

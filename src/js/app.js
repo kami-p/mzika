@@ -384,6 +384,7 @@
     },
     onStatus: (st) => {
       $('side').classList.toggle('sync-active', st.inRoom);
+      if (!st.inRoom) $('btn-save').hidden = true;
       $('sync-off').hidden = st.inRoom;
       $('sync-on').hidden = !st.inRoom;
       if (!st.inRoom) return;
@@ -395,6 +396,9 @@
         : st.isDj ? `${others} LISTENING WITH YOU, WITH YOUR FX. THEY CAN PAUSE, SKIP, CHANGE FX OR PLAY THEIR OWN SONGS TOO.`
         : st.hasDj ? 'PLAY / PAUSE / NEXT / SEEK AND FX CONTROL THE ROOM. PICK A SONG IN YOUR LIBRARY TO BE THE DJ.'
         : 'PICK A SONG IN YOUR LIBRARY TO BE THE DJ.';
+      $('btn-sync-save').hidden = $('btn-save').hidden = !st.canSave;
+      $('sync-allow-save-row').hidden = !st.isDj;
+      $('sync-allow-save').checked = st.allowSave;
       $('sync-bar').hidden = st.download === null;
       if (st.download !== null) $('sync-bar').firstElementChild.style.width = `${Math.round(st.download * 100)}%`;
     },
@@ -404,6 +408,32 @@
   $('btn-sync-join').onclick = () => sync.join($('sync-code').value);
   $('sync-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') sync.join($('sync-code').value); });
   $('btn-sync-leave').onclick = () => sync.leave();
+  $('sync-allow-save').onchange = (e) => {
+    sync.setAllowSave(e.target.checked);
+    toast(e.target.checked ? 'LISTENERS CAN SAVE YOUR SONGS' : 'SAVING TURNED OFF');
+  };
+  // save the DJ's song on this device (the file is already here: that's how it plays)
+  let savingSong = false;
+  async function saveSong() {
+    const s = sync.savable();
+    if (!s) return toast(isGuest() ? 'THE DJ TURNED SAVING OFF' : 'NOTHING TO SAVE');
+    if (savingSong) return;
+    savingSong = true;
+    try {
+      const name = [s.song.artist, s.song.title].filter(Boolean).join(' - ') || 'song';
+      const bytes = new Uint8Array(await s.bytes.arrayBuffer());
+      const res = await invoke('save_song', bytes, { headers: { 'x-name': encodeURIComponent(name), 'x-ext': s.ext } });
+      if (!res) return; // cancelled
+      if (res.track) addTracks([res.track]);
+      toast(res.track ? 'SAVED TO YOUR LIBRARY' : 'SAVED (ALREADY IN YOUR LIBRARY)');
+    } catch (err) {
+      toast(String(err).toUpperCase().slice(0, 80));
+    } finally {
+      savingSong = false;
+    }
+  }
+  $('btn-sync-save').onclick = saveSong;
+  $('btn-save').onclick = saveSong;
   $('btn-sync-copy').onclick = async () => {
     try { await navigator.clipboard.writeText($('sync-code-big').textContent); toast('CODE COPIED'); }
     catch { toast('CODE: ' + $('sync-code-big').textContent); }

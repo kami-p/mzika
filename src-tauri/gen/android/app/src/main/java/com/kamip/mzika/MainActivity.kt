@@ -146,6 +146,9 @@ class MainActivity : TauriActivity() {
 
   // Ask once for access to the music on the phone. The web side rescans when the app regains focus.
   private fun requestMusicPermission() {
-    if (!hasMusicPermission()) ActivityCompat.requestPermissions(this, arrayOf(musicPermission()), 1)
+    val wanted = mutableListOf(musicPermission())
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) wanted.add(Manifest.permission.WRITE_EXTERNAL_STORAGE) // saving songs
+    val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 1)
   }
 }

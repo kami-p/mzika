@@ -117,11 +117,13 @@ fn push_track(lib: &mut Library, path: PathBuf) -> Option<Track> {
     Some(track)
 }
 
-/// Single files (from Android's media index): only real audio files on the shared storage.
+/// Single files (Android's media index, songs saved from a sync room): real audio files only
+/// (on Android, only on the shared storage).
 fn add_files(lib: &mut Library, files: &[PathBuf]) -> Vec<Track> {
+    let allowed = |p: &Path| if cfg!(target_os = "android") { p.starts_with("/storage/") } else { p.is_absolute() };
     let mut files: Vec<PathBuf> = files
         .iter()
-        .filter(|p| p.starts_with("/storage/") && !p.to_string_lossy().contains("..") && is_audio(p) && p.is_file())
+        .filter(|p| allowed(p) && !p.to_string_lossy().contains("..") && is_audio(p) && p.is_file())
         .cloned()
         .collect();
     files.sort();
@@ -229,6 +231,98 @@ async fn scan_device(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, 
     let added = add_paths(&mut lib, &dirs);
     save_settings(&app, &lib);
     Ok(added)
+}
+
+/// A safe file name from a song title: no path separators or characters Windows refuses.
+fn clean_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = cleaned.trim_matches(|c: char| c == '.' || c == ' ').chars().take(120).collect::<String>();
+    if cleaned.is_empty() { "song".into() } else { cleaned }
+}
+
+/// "name.ext", or "name (2).ext" ... if that file already exists.
+#[cfg(mobile)]
+fn free_path(dir: &Path, name: &str, ext: &str) -> PathBuf {
+    let mut path = dir.join(format!("{name}.{ext}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{name} ({n}).{ext}"));
+        n += 1;
+    }
+    path
+}
+
+#[derive(Serialize)]
+struct Saved {
+    track: Option<Track>, // None if it was already in the library
+    path: String,
+}
+
+/// Synced listening: save the song the DJ is playing (the bytes are already in the app).
+/// The bytes come as the raw request body, the file name and type in headers.
+/// Desktop asks where to save it; Android puts it in Music/Mzika. Then it joins the library.
+#[tauri::command]
+async fn save_song(request: tauri::ipc::Request<'_>, app: AppHandle, lib: State<'_, Lib>) -> Result<Option<Saved>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No song data".into());
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let ext = header("x-ext").to_ascii_lowercase();
+    if !AUDIO_EXTS.contains(&ext.as_str()) {
+        return Err("Unknown audio format".into());
+    }
+    let name = clean_file_name(&percent_decode(&header("x-name")));
+
+    #[cfg(desktop)]
+    let path = {
+        let mut dialog = app.dialog().file().set_title("Save song").set_file_name(format!("{name}.{ext}")).add_filter("Audio", &[ext.as_str()]);
+        if let Ok(dir) = app.path().audio_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(choice) = dialog.blocking_save_file() else {
+            return Ok(None); // cancelled
+        };
+        let mut path = choice.into_path().map_err(|e| e.to_string())?;
+        if !is_audio(&path) {
+            path.set_extension(&ext);
+        }
+        path
+    };
+    #[cfg(mobile)]
+    let path = {
+        let dir = PathBuf::from("/storage/emulated/0/Music/Mzika");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Can't create Music/Mzika: {e}"))?;
+        free_path(&dir, &name, &ext)
+    };
+
+    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save the song: {e}"))?;
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let track = add_files(&mut lib, &[path.clone()]).into_iter().next();
+    save_settings(&app, &lib);
+    Ok(Some(Saved { track, path: path.display().to_string() }))
+}
+
+/// Undo encodeURIComponent (header values have to be plain ASCII).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Re-scan the folders saved from last time.
@@ -340,6 +434,7 @@ pub fn run() {
             restore_library,
             remove_track,
             restore_track,
+            save_song,
             clear_library,
             track_bytes,
             track_cover

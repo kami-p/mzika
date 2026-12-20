@@ -36,8 +36,10 @@
     const isDj = () => !!me && dj === me;
     const following = () => !!dj && dj !== me;
     const server = () => (localStorage.getItem('mzika-sync-server') || DEFAULT_SERVER).trim();
+    const allowSave = () => localStorage.getItem('mzika-sync-allow-save') !== 'no'; // DJ setting, on by default
     const status = () => app.onStatus && app.onStatus({
       inRoom: !!ws, code, members, connected: gotHello, isDj: isDj(), hasDj: !!dj,
+      allowSave: allowSave(), canSave: !!savable(),
       download: incoming && incoming.size ? incoming.got / incoming.size : null,
     });
 
@@ -177,6 +179,7 @@
         pos: player.time || 0,
         speed: player.fx.speed || 1,
         fx: { ...player.fx },          // the DJ's effects play for everyone
+        allowSave: allowSave(),        // may listeners save the song?
         at: now(),
       };
     }
@@ -311,6 +314,7 @@
           });
           loadedKey = key;
           app.onFollowSong && app.onFollowSong(s.song, false);
+          status(); // the song can be saved now
         } finally {
           loading = false;
         }
@@ -334,6 +338,15 @@
         if (!player.paused) player.pause();
         if (Math.abs(player.time - s.pos) > DRIFT) player.time = s.pos;
       }
+    }
+
+    // The song we're listening to, if the DJ lets listeners save it: { bytes (Blob), ext, song }.
+    function savable() {
+      const s = djState;
+      if (!following() || !s || !s.song || s.allowSave === false) return null;
+      const key = `${s.from}:${s.song.id}`;
+      const c = loadedKey === key && cache.get(key);
+      return c ? { bytes: c.bytes, ext: c.ext, song: s.song } : null;
     }
 
     // Controls pressed while someone else is the DJ: their app does it, everyone follows.
@@ -377,6 +390,9 @@
       changed,
       fxCommand,
       ownFx: () => savedFx || player.fx, // what to save as "my FX" (not the DJ's)
+      savable,
+      allowSave,
+      setAllowSave: (on) => { localStorage.setItem('mzika-sync-allow-save', on ? 'yes' : 'no'); sendState(); status(); },
       inRoom: () => !!ws,
       following,
       isDj,
