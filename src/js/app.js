@@ -28,7 +28,7 @@
 
   const persist = () => localStorage.setItem('mzika', JSON.stringify({
     shuffle: state.shuffle, repeat: state.repeat, vis: state.vis, theme: state.theme, volume: player.volume,
-    fx: player.fx,
+    fx: sync ? sync.ownFx() : player.fx, // not the DJ's FX while listening along
     simple: state.simple,
   }));
 
@@ -370,6 +370,17 @@
       else if (action === 'next') step(1);
       else if (action === 'prev') step(-1);
       else if (action === 'seek') player.time = value;
+      else if (action === 'fx') { // only known effects, within the sliders' ranges
+        const changes = {};
+        for (const [k, v] of Object.entries(value)) {
+          if (k === 'vinyl') changes.vinyl = !!v;
+          else if (k in window.Player.defaultFx && Number.isFinite(+v)) {
+            const input = document.querySelector(`[data-fx="${k}"]`);
+            changes[k] = input ? Math.min(+input.max, Math.max(+input.min, +v)) : +v;
+          }
+        }
+        setFx(changes);
+      }
     },
     onStatus: (st) => {
       $('side').classList.toggle('sync-active', st.inRoom);
@@ -381,8 +392,8 @@
       const others = Math.max(0, st.members - 1);
       $('sync-info').textContent = !st.connected ? 'CONNECTING…'
         : !others ? 'SEND THIS CODE TO A FRIEND. THEY TYPE IT IN SYNC → JOIN.'
-        : st.isDj ? `${others} LISTENING WITH YOU. THEY CAN PAUSE, SKIP OR PLAY THEIR OWN SONGS TOO.`
-        : st.hasDj ? 'PLAY / PAUSE / NEXT / SEEK CONTROL THE ROOM. PICK A SONG IN YOUR LIBRARY TO BE THE DJ.'
+        : st.isDj ? `${others} LISTENING WITH YOU, WITH YOUR FX. THEY CAN PAUSE, SKIP, CHANGE FX OR PLAY THEIR OWN SONGS TOO.`
+        : st.hasDj ? 'PLAY / PAUSE / NEXT / SEEK AND FX CONTROL THE ROOM. PICK A SONG IN YOUR LIBRARY TO BE THE DJ.'
         : 'PICK A SONG IN YOUR LIBRARY TO BE THE DJ.';
       $('sync-bar').hidden = st.download === null;
       if (st.download !== null) $('sync-bar').firstElementChild.style.width = `${Math.round(st.download * 100)}%`;
@@ -588,9 +599,11 @@
   }
 
   function setFx(changes) {
+    if (sync && sync.fxCommand(changes)) return renderFx(); // listening along: it changes for the whole room
     player.setFx(changes);
     renderFx();
     persist();
+    if (sync) sync.changed(true);
   }
 
   for (const input of fxInputs) {
@@ -598,7 +611,7 @@
     input.addEventListener('dblclick', () => setFx({ [input.dataset.fx]: window.Player.defaultFx[input.dataset.fx] })); // double-click = reset
   }
   $('fx-vinyl').onchange = (e) => setFx({ vinyl: e.target.checked, pitch: 0 });
-  $('btn-fx-reset').onclick = () => { player.resetFx(); renderFx(); persist(); toast('FX RESET'); };
+  $('btn-fx-reset').onclick = () => { setFx({ ...window.Player.defaultFx }); toast('FX RESET'); };
   for (const name of Object.keys(PRESETS)) {
     const b = document.createElement('button');
     b.className = 'px-btn';

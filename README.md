@@ -111,7 +111,8 @@ Open the **SYNC** tab:
 - They type the code and tap **JOIN**. Everyone hears the same song at the same moment (within a few hundredths of a second).
 - Whoever's music is playing is the **DJ**. Anyone in the room can press **play / pause, next / previous** or **seek**: the DJ's app does it and everyone follows.
 - **Pick a song in your own library** to become the DJ: your song is streamed to everyone else.
-- Everyone keeps their own volume and EQ. Songs are streamed, never saved on the listeners' devices; a new song takes a few seconds to start for them (depends on the DJ's upload speed).
+- **FX are shared too**: the DJ's speed, pitch, EQ, reverb, 8D and presets play for everyone, and anyone can change them for the room. Your own FX come back when you leave. Volume stays yours.
+- Songs are streamed, never saved on the listeners' devices; a new song takes a few seconds to start for them (depends on the DJ's upload speed).
 - The room stays open while anyone is in it. If the DJ leaves, the music pauses until someone plays a song.
 
 It goes through a tiny relay server you host yourself, for free, on Cloudflare Workers: see [`sync-server/`](sync-server/README.md). Deploy it once, then paste its address in **SYNC → SERVER** (or set `DEFAULT_SERVER` in `src/js/sync.js` before building, so everyone with your build uses it).

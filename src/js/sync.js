@@ -14,7 +14,8 @@
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
   const now = () => performance.timeOrigin + performance.now();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const CMD_LABEL = { toggle: 'PLAY/PAUSE', next: 'NEXT SONG', prev: 'PREVIOUS SONG', seek: 'SEEK' };
+  const CMD_LABEL = { toggle: 'PLAY/PAUSE', next: 'NEXT SONG', prev: 'PREVIOUS SONG', seek: 'SEEK', fx: 'FX' };
+  const sameFx = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   window.createSync = function createSync(app) {
     const { player, invoke, toast } = app;
@@ -25,7 +26,8 @@
     let sending = false, stateTimer = null;
     const queue = [];
     // as listener
-    let djState = null, wanted = null, loadedKey = null, incoming = null, savedSpeed = null, loading = false;
+    let djState = null, wanted = null, loadedKey = null, incoming = null, savedFx = null, loading = false;
+    let stateSoon = null, fxSoon = null, fxPending = null; // throttles for slider drags
     let driftTimer = null, pingTimer = null;
     const samples = [];               // clock samples against the DJ {rtt, offset}
     let offset = 0;                   // DJ clock - our clock (ms)
@@ -83,7 +85,7 @@
 
     function cleanup() {
       clearInterval(stateTimer); clearInterval(driftTimer); clearInterval(pingTimer);
-      if (following() || savedSpeed !== null) stopFollowing();
+      if (following() || savedFx !== null) stopFollowing();
       me = null; code = ''; members = 0; gotHello = false; dj = null; epoch = 0;
       queue.length = 0; cache.clear();
       status();
@@ -132,8 +134,12 @@
           return;
         case 'cmd':
           if (isDj() && CMD_LABEL[m.action]) {
-            app.onCommand(m.action, Number(m.value) || 0);
-            toast(`${CMD_LABEL[m.action]} (FROM THE ROOM)`);
+            if (m.action === 'fx') {
+              if (m.fx && typeof m.fx === 'object') app.onCommand('fx', m.fx);
+            } else {
+              app.onCommand(m.action, Number(m.value) || 0);
+              toast(`${CMD_LABEL[m.action]} (FROM THE ROOM)`);
+            }
           }
           return;
         case 'state':
@@ -155,7 +161,7 @@
       const wasFollowing = following();
       epoch += 1;
       dj = me;
-      if (wasFollowing || savedSpeed !== null) stopFollowing();
+      if (wasFollowing || savedFx !== null) stopFollowing();
       clearInterval(stateTimer);
       stateTimer = setInterval(() => sendState(), 4000);
       sendState();
@@ -170,11 +176,13 @@
         playing: !!t && !player.paused,
         pos: player.time || 0,
         speed: player.fx.speed || 1,
+        fx: { ...player.fx },          // the DJ's effects play for everyone
         at: now(),
       };
     }
 
     function sendState(to) {
+      clearTimeout(stateSoon); stateSoon = null;
       if (!isDj() || !gotHello) return;
       const m = stateMsg();
       if (to) m.to = to;
@@ -212,14 +220,14 @@
 
     // ---------- listener ----------
     function startFollowing() {
-      if (savedSpeed === null) savedSpeed = player.fx.speed;
+      if (savedFx === null) savedFx = { ...player.fx }; // ours come back when we stop following
       app.onFollowStart && app.onFollowStart();
     }
 
     function stopFollowing() {
       player.pause();
       djState = null; wanted = null; loadedKey = null; incoming = null; samples.length = 0;
-      if (savedSpeed !== null) { player.setFx({ speed: savedSpeed }); savedSpeed = null; app.onFxChanged && app.onFxChanged(); }
+      if (savedFx !== null) { player.setFx(savedFx); savedFx = null; app.onFxChanged && app.onFxChanged(); }
       app.onFollowEnd && app.onFollowEnd();
     }
 
@@ -233,7 +241,7 @@
       epoch = m.epoch;
       dj = m.from;
       if (wasDj) { clearInterval(stateTimer); queue.length = 0; toast('SOMEONE ELSE IS THE DJ NOW'); }
-      if (wasDj || savedSpeed === null) startFollowing();
+      if (wasDj || savedFx === null) startFollowing();
       if (djChanged) { samples.length = 0; for (let i = 0; i < 6; i++) setTimeout(ping, i * 250); }
       djState = m;
       status();
@@ -315,7 +323,8 @@
     function correct(force) {
       const s = djState;
       if (!following() || !s || !s.song || loadedKey !== `${s.from}:${s.song.id}` || !player.duration) return;
-      if (player.fx.speed !== s.speed) { player.setFx({ speed: s.speed }); app.onFxChanged && app.onFxChanged(); }
+      const fx = s.fx ? { ...player.fx, ...s.fx } : { ...player.fx, speed: s.speed };
+      if (!sameFx(fx, player.fx)) { player.setFx(fx); app.onFxChanged && app.onFxChanged(); }
       const want = target(s);
       if (s.playing) {
         if (want >= player.duration) return; // song is ending, the DJ's next state will follow
@@ -334,6 +343,27 @@
       return true;
     }
 
+    // FX changed while someone else is the DJ: apply it here right away and send it to the
+    // DJ's app (at most every 100 ms while a slider is dragged), which plays it for everyone.
+    function fxCommand(changes) {
+      if (!following()) return false;
+      player.setFx(changes);
+      fxPending = { ...(fxPending || {}), ...changes };
+      if (!fxSoon) fxSoon = setTimeout(() => {
+        fxSoon = null;
+        if (fxPending && following()) send({ t: 'cmd', action: 'fx', fx: fxPending, to: dj });
+        fxPending = null;
+      }, 100);
+      return true;
+    }
+
+    // Something changed on the DJ's side: tell the room (FX slider drags are bundled).
+    function changed(soon) {
+      if (!isDj()) return;
+      if (!soon) return sendState();
+      if (!stateSoon) stateSoon = setTimeout(sendState, 100);
+    }
+
     return {
       host: () => open(newCode(), true),
       join: (c) => {
@@ -344,7 +374,9 @@
       leave: () => leave(false),
       takeOver,
       command,
-      changed: () => sendState(),
+      changed,
+      fxCommand,
+      ownFx: () => savedFx || player.fx, // what to save as "my FX" (not the DJ's)
       inRoom: () => !!ws,
       following,
       isDj,
