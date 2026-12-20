@@ -79,6 +79,29 @@ npm run build
 
 The installers end up in `src-tauri/target/release/bundle/`.
 
+## Android
+
+Mzika also runs on Android phones (same code, Tauri 2 mobile). On a phone:
+
+- The app asks for **"Music and audio"** access when it opens, then finds the songs in the phone's **Music, Download, Podcasts, Audiobooks and Recordings** folders. Tap **SCAN** to look again after adding music.
+- The layout switches to portrait: visualizer on top, player in the middle, library / FX tabs below.
+
+**Build the APK** (needs the Android SDK + NDK, see [Tauri's Android prerequisites](https://v2.tauri.app/start/prerequisites/#android); Android Studio installs both):
+
+```bash
+npm run android:build
+```
+
+The APK is in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. It's unsigned: sign it (Android Studio → *Build → Generate Signed APK*, or `apksigner`) before installing it on a phone.
+
+Run it on a plugged-in phone or emulator while developing:
+
+```bash
+npm run android:dev
+```
+
+Known limits (v0.1): music may stop when the screen turns off or you switch apps (background playback needs an Android media service), and there's no lock-screen / notification player yet.
+
 ## Project structure
 
 ```
@@ -92,6 +115,7 @@ src/                    front end (no framework, no bundler)
   fonts/                Press Start 2P (SIL Open Font License)
 src-tauri/
   src/lib.rs            Rust core: scanning, tags, covers, file access, settings
+  gen/android/          Android project (MainActivity.kt asks for the music permission)
   tauri.conf.json       window, security policy (CSP), bundle settings
   icons/                app icons (generated from assets/icon.png with `npm run icons`)
 assets/icon.png         the pixel cassette icon (source)

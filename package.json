@@ -4,8 +4,11 @@
   "version": "0.1.0",
   "description": "A retro pixel-art music player with visualizers that react to your music. Tauri (Rust) + Canvas.",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk",
     "icons": "tauri icon assets/icon.png"
   },
   "devDependencies": {

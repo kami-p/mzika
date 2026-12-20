@@ -12,7 +12,10 @@ use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::Accessor;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
+use tauri::{Emitter, WindowEvent};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use walkdir::WalkDir;
 
@@ -76,6 +79,7 @@ fn add_paths(lib: &mut Library, roots: &[PathBuf]) -> Vec<Track> {
         let mut found: Vec<PathBuf> = WalkDir::new(root)
             .follow_links(false)
             .into_iter()
+            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')) // skip hidden folders
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_file() && is_audio(e.path()))
             .map(|e| e.into_path())
@@ -123,6 +127,7 @@ fn load_settings(app: &AppHandle) -> Settings {
 // ---------- commands the front end can call ----------
 
 /// Open the system folder picker, then scan the chosen folder.
+#[cfg(desktop)]
 #[tauri::command]
 async fn pick_folder(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
     let Some(choice) = app.dialog().file().set_title("Choose a music folder").blocking_pick_folder() else {
@@ -131,6 +136,33 @@ async fn pick_folder(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, 
     let folder = choice.into_path().map_err(|e| e.to_string())?;
     let mut lib = lib.lock().map_err(|e| e.to_string())?;
     let added = add_paths(&mut lib, &[folder]);
+    save_settings(&app, &lib);
+    Ok(added)
+}
+
+/// Android has no folder picker: the app scans the phone's usual music folders instead
+/// (it needs the "music and audio" permission, requested when the app starts).
+#[cfg(mobile)]
+#[tauri::command]
+async fn pick_folder(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
+    scan_device(app, lib).await
+}
+
+/// Scan the standard music folders of this device.
+#[tauri::command]
+async fn scan_device(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "android") {
+        let root = PathBuf::from("/storage/emulated/0");
+        for name in ["Music", "Download", "Podcasts", "Audiobooks", "Recordings"] {
+            dirs.push(root.join(name));
+        }
+    } else if let Ok(music) = app.path().audio_dir() {
+        dirs.push(music);
+    }
+    let dirs: Vec<PathBuf> = dirs.into_iter().filter(|d| d.is_dir()).collect();
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let added = add_paths(&mut lib, &dirs);
     save_settings(&app, &lib);
     Ok(added)
 }
@@ -181,11 +213,14 @@ async fn track_cover(id: usize, lib: State<'_, Lib>) -> Result<Response, String>
     Ok(Response::new(bytes))
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Lib::default())
-        .on_window_event(|window, event| {
+        .manage(Lib::default());
+
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
             // Files or folders dropped on the window: Rust scans them and tells the front end.
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 let app = window.app_handle().clone();
@@ -203,9 +238,12 @@ pub fn run() {
                     let _ = app.emit("library-added", added);
                 });
             }
-        })
+        });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             pick_folder,
+            scan_device,
             restore_library,
             clear_library,
             track_bytes,

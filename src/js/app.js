@@ -5,6 +5,9 @@
   const $ = (id) => document.getElementById(id);
 
   const player = new window.Player(invoke);
+  // On Android there's no folder picker and no drag & drop: the app scans the phone's music folders.
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  if (isAndroid) document.body.classList.add('android');
   const canvas = $('vis');
   const ctx = canvas.getContext('2d');
 
@@ -273,8 +276,23 @@
     try {
       const added = addTracks(await invoke('pick_folder'));
       if (added) toast(`+${added} SONGS`);
+      else if (isAndroid) toast(state.tracks.length ? 'NO NEW MUSIC FOUND' : 'NO MUSIC FOUND (ALLOW ACCESS?)');
     } catch (err) { toast(String(err)); }
   };
+  if (isAndroid) {
+    $('btn-folder').textContent = 'SCAN';
+    $('btn-folder').title = 'Find the music on this phone';
+    document.querySelector('#empty .small').innerHTML = 'Allow access to music,<br>then tap SCAN';
+  }
+
+  // Android asks for the music permission when the app opens: once the user answers and
+  // comes back to the app, scan again if the library is still empty.
+  async function scanIfEmpty() {
+    if (!isAndroid || state.tracks.length) return;
+    try { addTracks(await invoke('scan_device')); } catch { /* permission not granted yet */ }
+  }
+  window.addEventListener('focus', scanIfEmpty);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scanIfEmpty(); });
 
   $('btn-clear').onclick = async () => {
     if (!state.tracks.length || !confirm('Remove all folders from the library? (your files are not deleted)')) return;
@@ -416,6 +434,6 @@
   renderPlaylist();
   requestAnimationFrame(frame);
   invoke('restore_library')
-    .then((list) => { if (list.length) addTracks(list); })
+    .then((list) => { if (list.length) addTracks(list); else return scanIfEmpty(); })
     .catch((err) => toast(String(err)));
 })();
