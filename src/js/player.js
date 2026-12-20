@@ -151,6 +151,19 @@
       return true;
     }
 
+    // Synced listening: play a song that came from another device (not in the library).
+    async loadBytes(data, ext) {
+      const token = ++this.loadToken;
+      await this.ensureGraph();
+      if (token !== this.loadToken) return false;
+      const blob = new Blob([data], { type: MIME[ext] || 'audio/mpeg' });
+      if (this.url) URL.revokeObjectURL(this.url);
+      this.url = URL.createObjectURL(blob);
+      this.audio.src = this.url;
+      this.applyFx();
+      return true;
+    }
+
     async play() {
       await this.ensureGraph();
       if (this.ctx.state === 'suspended') await this.ctx.resume();

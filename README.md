@@ -19,6 +19,7 @@ Built with **Tauri 2 (Rust)** and plain HTML / Canvas / JavaScript. The installe
 - **Your library**: add folders with the button or by dropping them on the window. Reads titles, artists, albums, durations and cover art from tags, and remembers your folders.
 - **Player**: play / pause, next / previous, seek, volume, shuffle, repeat (all / one), search.
 - **OS media keys** and the system media overlay.
+- **Synced listening**: start a room, send the 6-letter code to a friend, and you both hear the same song at the same moment, on phone or PC, from anywhere. The host streams the song to the listeners (kept in memory, never saved) and they follow play / pause / seek / next. See [Synced listening](#synced-listening).
 - Formats: MP3, FLAC, WAV, OGG, Opus, M4A, AAC.
 
 ## Keyboard shortcuts
@@ -100,7 +101,17 @@ Run it on a plugged-in phone or emulator while developing:
 npm run android:dev
 ```
 
-Known limits (v0.1): music may stop when the screen turns off or you switch apps (background playback needs an Android media service), and there's no lock-screen / notification player yet.
+On Android, the music controls also show in the notification bar, on the lock screen and on headphone buttons, and music keeps playing in the background.
+
+## Synced listening
+
+Open the **SYNC** tab:
+
+- **START A ROOM** gives you a 6-letter code. Send it to a friend; up to 8 people can join.
+- Your friend types the code and taps **JOIN**. Whatever you play, they hear at the same moment (within a few hundredths of a second). The host is in control; listeners keep their own volume and EQ.
+- Songs are streamed from the host's device to the listeners, so a new song takes a few seconds to start on their side (depends on the host's upload speed). Nothing is saved on the listener's device.
+
+It goes through a tiny relay server you host yourself, for free, on Cloudflare Workers: see [`sync-server/`](sync-server/README.md). Deploy it once, then paste its address in **SYNC → SERVER** (or set `DEFAULT_SERVER` in `src/js/sync.js` before building, so everyone with your build uses it).
 
 ## Project structure
 
@@ -112,12 +123,15 @@ src/                    front end (no framework, no bundler)
   js/player.js          audio engine: playback, effects chain, analyser
   js/pitch-worklet.js   real-time pitch shifter (AudioWorklet)
   js/app.js             library, playlist, controls, shortcuts
+  js/sync.js            synced listening (rooms, clock sync, song streaming)
   fonts/                Press Start 2P (SIL Open Font License)
 src-tauri/
   src/lib.rs            Rust core: scanning, tags, covers, file access, settings
-  gen/android/          Android project (MainActivity.kt asks for the music permission)
+  gen/android/          Android project (MainActivity.kt: music permission, folder picker;
+                        MediaControls.kt: notification / lock-screen controls)
   tauri.conf.json       window, security policy (CSP), bundle settings
   icons/                app icons (generated from assets/icon.png with `npm run icons`)
+sync-server/            relay for synced listening (Cloudflare Worker + Durable Object)
 assets/icon.png         the pixel cassette icon (source)
 ```
 

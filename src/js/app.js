@@ -40,6 +40,11 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
   };
   const byId = (id) => state.tracks.find((t) => t.id === id);
+  // synced listening (sync.js): while listening to someone else's room, the host is in control
+  let sync = null;
+  let guestSong = null; // the host's song while we listen along
+  const isGuest = () => !!(sync && sync.isGuest());
+  const hostInControl = () => { toast('THE HOST CONTROLS THE MUSIC'); };
   let toastTimer;
   // toast(msg) or toast(msg, { label: 'UNDO', fn }) for a toast with a button
   function toast(msg, action) {
@@ -217,6 +222,7 @@
   }
 
   async function playTrack(id) {
+    if (isGuest()) return hostInControl();
     const track = byId(id);
     if (!track) return;
     state.current = id;
@@ -236,6 +242,7 @@
   }
 
   function step(dir, auto = false) {
+    if (isGuest()) return auto ? undefined : hostInControl();
     if (!state.order.length) return;
     if (state.current === null) return playTrack(state.order[0]);
     // "previous" restarts the song if we're more than 3 seconds in, like real players
@@ -249,6 +256,7 @@
   }
 
   async function togglePlay() {
+    if (isGuest()) return hostInControl();
     if (!state.tracks.length) return;
     if (!player.hasSource) return step(1);
     if (player.paused) await player.play().catch((e) => toast(String(e)));
@@ -258,6 +266,7 @@
   player.addEventListener('play', () => { $('btn-play').textContent = '❚❚'; });
   player.addEventListener('pause', () => { $('btn-play').textContent = '▶'; });
   player.addEventListener('ended', () => {
+    if (isGuest()) return; // the host decides what's next
     if (state.repeat === 'one') { player.time = 0; player.play(); }
     else step(1, true);
   });
@@ -284,7 +293,7 @@
   const androidMedia = isAndroid && window.MzikaAndroid && window.MzikaAndroid.mediaUpdate ? window.MzikaAndroid : null;
   function mediaPush() {
     if (!androidMedia) return;
-    const t = state.current !== null ? byId(state.current) : null;
+    const t = isGuest() ? guestSong : state.current !== null ? byId(state.current) : null;
     androidMedia.mediaUpdate(
       t ? t.title : '', t ? [t.artist, t.album].filter(Boolean).join(' · ') : '',
       !!t && !player.paused, player.duration || (t ? t.duration : 0), player.time || 0, player.fx.speed || 1,
@@ -304,6 +313,7 @@
   if (androidMedia) {
     for (const ev of ['play', 'pause', 'loadedmetadata', 'seeked', 'ratechange']) player.addEventListener(ev, mediaPush);
     window.__mzikaMedia = (action, value) => {
+      if (isGuest()) return; // the host controls the music
       if (action === 'play') { if (player.paused) togglePlay(); }
       else if (action === 'pause') { if (!player.paused) player.pause(); }
       else if (action === 'next') step(1);
@@ -311,6 +321,66 @@
       else if (action === 'seek') { player.time = value; mediaPush(); }
     };
   }
+
+  // ---------- synced listening ----------
+  sync = window.createSync({
+    player, invoke, toast,
+    getTrack: byId,
+    currentTrack: () => (state.current !== null ? byId(state.current) : null),
+    onFxChanged: () => renderFx(),
+    onNeedServer: () => { showPanel('sync'); $('sync-server-box').open = true; $('sync-server').focus(); },
+    onGuestStart: () => {
+      player.pause();
+      state.current = null;
+      renderPlaylist();
+      document.body.classList.add('sync-guest');
+    },
+    onGuestSong: (song, downloading) => {
+      guestSong = song;
+      $('np-title').textContent = song ? song.title : 'WAITING FOR THE HOST…';
+      $('np-artist').textContent = song ? (downloading ? 'DOWNLOADING…' : [song.artist, song.album].filter(Boolean).join(' · ') || '—') : '—';
+      $('t-dur').textContent = fmt(song ? song.duration : 0);
+      $('cover').classList.remove('has-art');
+      $('cover').style.backgroundImage = '';
+      mediaPush();
+    },
+    onGuestEnd: () => {
+      guestSong = null;
+      player.audio.removeAttribute('src'); // drop the host's song
+      player.audio.load();
+      document.body.classList.remove('sync-guest');
+      $('np-title').textContent = 'NO TAPE';
+      $('np-artist').textContent = '—';
+      $('t-dur').textContent = '0:00';
+      mediaPush();
+    },
+    onStatus: (st) => {
+      $('side').classList.toggle('sync-active', !!st.role);
+      $('sync-off').hidden = !!st.role;
+      $('sync-on').hidden = !st.role;
+      if (!st.role) return;
+      $('sync-code-big').textContent = st.code;
+      $('sync-role').textContent = st.role === 'host' ? 'YOUR ROOM' : 'LISTENING ALONG';
+      $('btn-sync-copy').hidden = st.role !== 'host';
+      $('sync-info').textContent = !st.connected ? 'CONNECTING…'
+        : st.role === 'host'
+          ? (st.listeners ? `${st.listeners} LISTENING WITH YOU. PLAY ANY SONG.` : 'SEND THIS CODE TO A FRIEND. THEY TYPE IT IN SYNC → JOIN.')
+          : 'THE HOST PICKS THE MUSIC. YOUR VOLUME AND EQ ARE YOURS.';
+      $('sync-bar').hidden = st.download === null;
+      if (st.download !== null) $('sync-bar').firstElementChild.style.width = `${Math.round(st.download * 100)}%`;
+    },
+  });
+  for (const ev of ['play', 'pause', 'seeked', 'ratechange', 'loadedmetadata']) player.addEventListener(ev, () => sync.hostChanged());
+  $('btn-sync-host').onclick = () => sync.host();
+  $('btn-sync-join').onclick = () => sync.join($('sync-code').value);
+  $('sync-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') sync.join($('sync-code').value); });
+  $('btn-sync-leave').onclick = () => sync.leave();
+  $('btn-sync-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('sync-code-big').textContent); toast('CODE COPIED'); }
+    catch { toast('CODE: ' + $('sync-code-big').textContent); }
+  };
+  $('sync-server').value = sync.server();
+  $('sync-server').addEventListener('change', (e) => { sync.setServer(e.target.value); toast('SYNC SERVER SAVED'); });
 
   // ---------- controls ----------
   $('btn-play').onclick = togglePlay;
@@ -389,8 +459,9 @@
     $('t-cur').textContent = fmt((seek.value / 1000) * player.duration);
   });
   seek.addEventListener('change', () => {
-    player.time = (seek.value / 1000) * player.duration;
     state.seeking = false;
+    if (isGuest()) return hostInControl();
+    player.time = (seek.value / 1000) * player.duration;
   });
 
   $('search').addEventListener('input', (e) => { state.filter = e.target.value; renderPlaylist(); });
@@ -522,6 +593,7 @@
     document.querySelectorAll('.side-tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === name));
     $('panel-lib').hidden = name !== 'lib';
     $('panel-fx').hidden = name !== 'fx';
+    $('panel-sync').hidden = name !== 'sync';
   }
   document.querySelectorAll('.side-tab').forEach((t) => { t.onclick = () => showPanel(t.dataset.panel); });
 

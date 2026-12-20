@@ -4,3 +4,6 @@ src-tauri/gen/schemas/
 dist/
 .DS_Store
 Thumbs.db
+
+# sync server
+.wrangler/

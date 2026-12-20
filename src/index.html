@@ -60,6 +60,7 @@
       <nav class="side-tabs" role="tablist">
         <button class="side-tab active" data-panel="lib" role="tab">LIBRARY</button>
         <button class="side-tab" data-panel="fx" role="tab" title="Speed, pitch & effects (X)">FX</button>
+        <button class="side-tab" data-panel="sync" role="tab" title="Listen together with someone, from anywhere">SYNC</button>
       </nav>
 
       <div id="panel-lib" class="side-panel">
@@ -116,6 +117,35 @@
 
         <button id="btn-fx-reset" class="px-btn small-btn" title="Back to normal (0)">RESET FX</button>
       </div>
+
+      <div id="panel-sync" class="side-panel" hidden>
+        <div id="sync-off" class="sync-box">
+          <p class="fx-label">LISTEN TOGETHER</p>
+          <p class="sync-help">Play a song here and someone else hears it at the same moment, on their phone or PC, from anywhere.</p>
+          <button id="btn-sync-host" class="px-btn">START A ROOM</button>
+          <p class="fx-label">OR JOIN A ROOM</p>
+          <div class="side-head">
+            <input id="sync-code" placeholder="ROOM CODE" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
+            <button id="btn-sync-join" class="px-btn small-btn">JOIN</button>
+          </div>
+        </div>
+
+        <div id="sync-on" class="sync-box" hidden>
+          <p id="sync-role" class="fx-label">YOUR ROOM</p>
+          <div id="sync-code-big" class="sync-code">------</div>
+          <p id="sync-info" class="sync-help"></p>
+          <div id="sync-bar" class="sync-bar" hidden><i></i></div>
+          <div class="sync-actions">
+            <button id="btn-sync-copy" class="px-btn small-btn">COPY CODE</button>
+            <button id="btn-sync-leave" class="px-btn small-btn">LEAVE</button>
+          </div>
+        </div>
+
+        <details id="sync-server-box" class="sync-server">
+          <summary>SERVER</summary>
+          <input id="sync-server" placeholder="https://mzika-sync.you.workers.dev" autocomplete="off" spellcheck="false" aria-label="Sync server address">
+        </details>
+      </div>
     </aside>
   </main>
 
@@ -123,6 +153,7 @@
 
   <script src="js/visualizers.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/sync.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

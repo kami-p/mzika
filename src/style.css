@@ -126,7 +126,28 @@ body.full #layout { grid-template-columns: 1fr; }
 .side-tab.active { color: var(--bg); background: var(--a); box-shadow: 0 0 0 2px var(--a); }
 .side-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
 .side-panel[hidden] { display: none; }
-#side.fx-active .side-tab[data-panel=fx]:not(.active)::after { content: " •"; color: var(--b); }
+#side.fx-active .side-tab[data-panel=fx]:not(.active)::after,
+#side.sync-active .side-tab[data-panel=sync]:not(.active)::after { content: " •"; color: var(--b); }
+
+/* ---------- synced listening ---------- */
+.sync-box { display: flex; flex-direction: column; gap: 10px; }
+.sync-box[hidden] { display: none; }
+.sync-help { font-size: 9px; line-height: 1.8; color: var(--muted); margin: 0; }
+.sync-code { font-size: 26px; letter-spacing: 6px; color: var(--a); text-align: center; padding: 14px 0; background: var(--bg); box-shadow: 0 0 0 2px var(--line); user-select: all; }
+.sync-bar { height: 8px; background: var(--bg); box-shadow: 0 0 0 2px var(--line); }
+.sync-bar[hidden] { display: none; }
+.sync-bar i { display: block; height: 100%; width: 0; background: var(--b); }
+.sync-actions { display: flex; gap: 8px; }
+.sync-actions .px-btn { flex: 1; }
+#sync-code { text-transform: uppercase; letter-spacing: 3px; }
+.sync-server { margin-top: auto; font-size: 9px; color: var(--muted); }
+.sync-server summary { cursor: pointer; padding: 6px 0; }
+.sync-server input { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); font: inherit; border: 0; padding: 9px 10px; box-shadow: 0 0 0 2px var(--line); outline: none; }
+.sync-server input:focus { box-shadow: 0 0 0 2px var(--a); }
+#sync-code { flex: 1; min-width: 0; background: var(--bg); color: var(--text); font: inherit; border: 0; padding: 9px 10px; box-shadow: 0 0 0 2px var(--line); outline: none; }
+#sync-code:focus { box-shadow: 0 0 0 2px var(--a); }
+body.sync-guest #btn-prev, body.sync-guest #btn-next, body.sync-guest #btn-play, body.sync-guest #seek,
+body.sync-guest #btn-shuffle, body.sync-guest #btn-repeat { opacity: .4; }
 
 /* ---------- FX panel ---------- */
 #panel-fx { overflow-y: auto; padding-right: 4px; gap: 8px; }
