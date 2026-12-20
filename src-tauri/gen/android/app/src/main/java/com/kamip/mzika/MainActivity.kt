@@ -71,6 +71,21 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     requestMusicPermission()
+    // Notification / headphone buttons -> the page
+    MediaControls.onAction = { action, value ->
+      webView?.evaluateJavascript("window.__mzikaMedia && window.__mzikaMedia('$action', $value)", null)
+    }
+  }
+
+  override fun onPause() {
+    super.onPause() // also pauses the WebView
+    // ...but keep it running while music plays, so the next song still starts in the background
+    if (MediaControls.playing) webView?.onResume()
+  }
+
+  override fun onDestroy() {
+    if (isFinishing) MediaControls.release(this)
+    super.onDestroy()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -83,6 +98,17 @@ class MainActivity : TauriActivity() {
   }
 
   inner class Bridge {
+    // What is playing, for the notification / lock screen. Empty title = nothing.
+    @JavascriptInterface
+    fun mediaUpdate(title: String, artist: String, playing: Boolean, duration: Double, position: Double, speed: Double) {
+      MediaControls.update(this@MainActivity, title, artist, playing, duration, position, speed)
+    }
+
+    @JavascriptInterface
+    fun mediaCover(title: String, base64: String) {
+      MediaControls.setCover(this@MainActivity, title, base64)
+    }
+
     @JavascriptInterface
     fun pickFolder() {
       runOnUiThread {

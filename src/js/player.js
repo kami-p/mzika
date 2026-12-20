@@ -38,7 +38,7 @@
       this.wave = null;
       this.bassAvg = 0;
       this.loadToken = 0;
-      for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata', 'error']) {
+      for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata', 'error', 'seeked', 'ratechange']) {
         this.audio.addEventListener(ev, () => this.dispatchEvent(new Event(ev)));
       }
     }

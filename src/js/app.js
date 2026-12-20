@@ -140,6 +140,7 @@
         state.current = null;
         $('np-title').textContent = 'NO TAPE';
         $('np-artist').textContent = '—';
+        mediaPush();
       }
     }
     state.tracks = state.tracks.filter((t) => t.id !== id);
@@ -204,7 +205,9 @@
     box.style.backgroundImage = '';
     try {
       const bytes = await invoke('track_cover', { id: track.id });
-      if (state.current !== track.id || !bytes || !bytes.byteLength) return;
+      if (state.current !== track.id) return;
+      mediaCover(track, bytes);
+      if (!bytes || !bytes.byteLength) return;
       if (coverUrl) URL.revokeObjectURL(coverUrl);
       coverUrl = URL.createObjectURL(new Blob([bytes]));
       box.style.backgroundImage = `url("${coverUrl}")`;
@@ -275,6 +278,38 @@
     ms.setActionHandler('pause', togglePlay);
     ms.setActionHandler('previoustrack', () => step(-1));
     ms.setActionHandler('nexttrack', () => step(1));
+  }
+
+  // Android: music controls in the notification bar / lock screen / headphones (MediaControls.kt)
+  const androidMedia = isAndroid && window.MzikaAndroid && window.MzikaAndroid.mediaUpdate ? window.MzikaAndroid : null;
+  function mediaPush() {
+    if (!androidMedia) return;
+    const t = state.current !== null ? byId(state.current) : null;
+    androidMedia.mediaUpdate(
+      t ? t.title : '', t ? [t.artist, t.album].filter(Boolean).join(' · ') : '',
+      !!t && !player.paused, player.duration || (t ? t.duration : 0), player.time || 0, player.fx.speed || 1,
+    );
+  }
+  function mediaCover(track, bytes) {
+    if (!androidMedia) return;
+    let b64 = '';
+    if (bytes && bytes.byteLength) {
+      const u8 = new Uint8Array(bytes);
+      let bin = '';
+      for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      b64 = btoa(bin);
+    }
+    androidMedia.mediaCover(track.title, b64);
+  }
+  if (androidMedia) {
+    for (const ev of ['play', 'pause', 'loadedmetadata', 'seeked', 'ratechange']) player.addEventListener(ev, mediaPush);
+    window.__mzikaMedia = (action, value) => {
+      if (action === 'play') { if (player.paused) togglePlay(); }
+      else if (action === 'pause') { if (!player.paused) player.pause(); }
+      else if (action === 'next') step(1);
+      else if (action === 'prev') step(-1);
+      else if (action === 'seek') { player.time = value; mediaPush(); }
+    };
   }
 
   // ---------- controls ----------
@@ -407,6 +442,7 @@
     state.tracks = []; state.order = []; state.current = null;
     $('np-title').textContent = 'NO TAPE';
     $('np-artist').textContent = '—';
+    mediaPush();
     renderPlaylist();
   };
 
