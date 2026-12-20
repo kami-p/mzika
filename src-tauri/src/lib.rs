@@ -5,6 +5,7 @@
 //! The web front end only ever asks for a track by its id, so it can't read
 //! any file you didn't add yourself.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -38,11 +39,14 @@ struct Library {
     tracks: Vec<Track>,
     paths: Vec<PathBuf>, // paths[i] belongs to tracks[i]
     folders: Vec<PathBuf>,
+    hidden: HashSet<PathBuf>, // songs removed from the list (the files stay on disk)
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct Settings {
     folders: Vec<PathBuf>,
+    #[serde(default)]
+    hidden: Vec<PathBuf>,
 }
 
 type Lib = Mutex<Library>;
@@ -86,7 +90,7 @@ fn add_paths(lib: &mut Library, roots: &[PathBuf]) -> Vec<Track> {
             .collect();
         found.sort();
         for path in found {
-            if lib.paths.contains(&path) {
+            if lib.hidden.contains(&path) || lib.paths.contains(&path) {
                 continue;
             }
             let track = read_track(lib.tracks.len(), &path);
@@ -110,7 +114,9 @@ fn save_settings(app: &AppHandle, lib: &Library) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let settings = Settings { folders: lib.folders.clone() };
+        let mut hidden: Vec<PathBuf> = lib.hidden.iter().cloned().collect();
+        hidden.sort();
+        let settings = Settings { folders: lib.folders.clone(), hidden };
         if let Ok(json) = serde_json::to_string_pretty(&settings) {
             let _ = std::fs::write(path, json);
         }
@@ -188,10 +194,36 @@ async fn scan_device(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, 
 /// Re-scan the folders saved from last time.
 #[tauri::command]
 async fn restore_library(app: AppHandle, lib: State<'_, Lib>) -> Result<Vec<Track>, String> {
-    let folders: Vec<PathBuf> = load_settings(&app).folders.into_iter().filter(|f| f.is_dir()).collect();
+    let settings = load_settings(&app);
+    let folders: Vec<PathBuf> = settings.folders.into_iter().filter(|f| f.is_dir()).collect();
     let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    lib.hidden.extend(settings.hidden);
     add_paths(&mut lib, &folders);
-    Ok(lib.tracks.clone())
+    Ok(visible(&lib))
+}
+
+fn visible(lib: &Library) -> Vec<Track> {
+    lib.tracks.iter().zip(&lib.paths).filter(|(_, p)| !lib.hidden.contains(*p)).map(|(t, _)| t.clone()).collect()
+}
+
+/// Take one song out of the list (remembered across restarts). The file itself is not touched.
+#[tauri::command]
+fn remove_track(id: usize, app: AppHandle, lib: State<'_, Lib>) -> Result<(), String> {
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let path = lib.paths.get(id).cloned().ok_or("Unknown track")?;
+    lib.hidden.insert(path);
+    save_settings(&app, &lib);
+    Ok(())
+}
+
+/// Undo remove_track.
+#[tauri::command]
+fn restore_track(id: usize, app: AppHandle, lib: State<'_, Lib>) -> Result<(), String> {
+    let mut lib = lib.lock().map_err(|e| e.to_string())?;
+    let path = lib.paths.get(id).cloned().ok_or("Unknown track")?;
+    lib.hidden.remove(&path);
+    save_settings(&app, &lib);
+    Ok(())
 }
 
 #[tauri::command]
@@ -265,6 +297,8 @@ pub fn run() {
             #[cfg(mobile)]
             add_folder,
             restore_library,
+            remove_track,
+            restore_track,
             clear_library,
             track_bytes,
             track_cover

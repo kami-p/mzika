@@ -41,12 +41,21 @@
   };
   const byId = (id) => state.tracks.find((t) => t.id === id);
   let toastTimer;
-  function toast(msg) {
+  // toast(msg) or toast(msg, { label: 'UNDO', fn }) for a toast with a button
+  function toast(msg, action) {
     const el = $('toast');
     el.textContent = msg;
+    el.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-btn';
+      b.textContent = action.label;
+      b.onclick = () => { el.classList.remove('show'); action.fn(); };
+      el.append(' ', b);
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => el.classList.remove('show'), action ? 4500 : 2600);
   }
   // Slider fill: from the left for normal sliders, from the centre for bipolar ones (pitch, EQ).
   const setFill = (input) => {
@@ -108,7 +117,11 @@
       const dur = document.createElement('span');
       dur.className = 'd';
       dur.textContent = fmt(t.duration);
-      li.append(mark, info, dur);
+      const del = document.createElement('button');
+      del.className = 'del';
+      del.textContent = '✕';
+      del.title = 'Remove from list';
+      li.append(mark, info, dur, del);
       frag.append(li);
     }
     ol.replaceChildren(frag);
@@ -116,10 +129,72 @@
     document.body.classList.toggle('has-tracks', state.tracks.length > 0);
   }
 
-  $('playlist').addEventListener('click', (e) => {
+  // ---------- remove a single song (from the list only, the file stays on disk) ----------
+  function removeTrack(id) {
+    const track = byId(id);
+    if (!track) return;
+    if (id === state.current) {
+      if (!player.paused && state.order.length > 1) step(1);
+      else {
+        player.pause();
+        state.current = null;
+        $('np-title').textContent = 'NO TAPE';
+        $('np-artist').textContent = '—';
+      }
+    }
+    state.tracks = state.tracks.filter((t) => t.id !== id);
+    state.order = state.order.filter((x) => x !== id);
+    renderPlaylist();
+    invoke('remove_track', { id }).catch(() => {});
+    toast(`REMOVED: ${track.title.slice(0, 28)}`, {
+      label: 'UNDO',
+      fn: async () => {
+        await invoke('restore_track', { id }).catch(() => {});
+        if (byId(id)) return;
+        state.tracks.push(track);
+        state.tracks.sort((a, b) => a.id - b.id);
+        rebuildOrder();
+        renderPlaylist();
+      },
+    });
+  }
+
+  let pressTimer = null, pressedId = null, suppressClick = false;
+  const list = $('playlist');
+  list.addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; return; }
     const li = e.target.closest('li');
-    if (li) playTrack(Number(li.dataset.id));
+    if (!li) return;
+    if (e.target.closest('.del')) removeTrack(Number(li.dataset.id));
+    else playTrack(Number(li.dataset.id));
   });
+  // desktop: right-click a song
+  list.addEventListener('contextmenu', (e) => {
+    const li = e.target.closest('li');
+    if (!li) return;
+    e.preventDefault();
+    if (pressedId === Number(li.dataset.id)) return; // the long-press already handled it
+    removeTrack(Number(li.dataset.id));
+  });
+  // phone: long-press a song
+  list.addEventListener('pointerdown', (e) => {
+    const li = e.target.closest('li');
+    if (!li || e.pointerType === 'mouse' || e.target.closest('.del')) return;
+    clearTimeout(pressTimer);
+    pressedId = null;
+    pressTimer = setTimeout(() => {
+      pressedId = Number(li.dataset.id);
+      suppressClick = true;
+      navigator.vibrate?.(30);
+      removeTrack(pressedId);
+      setTimeout(() => { pressedId = null; suppressClick = false; }, 600);
+    }, 550);
+  });
+  const cancelPress = () => clearTimeout(pressTimer);
+  list.addEventListener('pointerup', cancelPress);
+  list.addEventListener('pointercancel', cancelPress);
+  list.addEventListener('pointermove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancelPress(); });
+  list.addEventListener('scroll', cancelPress);
 
   // ---------- playback ----------
   let coverUrl = null;
@@ -436,6 +511,7 @@
       '=': () => { if (!player.fx.vinyl) nudgeFx('pitch', 1, -12, 12); },
       '0': () => $('btn-fx-reset').click(),
       x: () => showPanel($('panel-fx').hidden ? 'fx' : 'lib'),
+      delete: () => { if (state.current !== null) removeTrack(state.current); },
     };
     if (actions[k]) { e.preventDefault(); actions[k](); }
   });
