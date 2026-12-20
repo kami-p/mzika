@@ -1,6 +1,6 @@
 [package]
 name = "mzika"
-version = "0.1.0"
+version = "0.2.0"
 description = "A retro pixel-art music player"
 authors = ["Mohamed Reda Laaouj"]
 license = "MIT"
