@@ -1,161 +1,226 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Mzika</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b1a"><title>Mzika</title><link rel="stylesheet" href="style.css">
 </head>
 <body class="theme-arcade">
-  <header id="topbar">
+  <header id="topbar" data-tauri-drag-region>
     <h1 class="logo">MZ<span>IKA</span></h1>
     <div class="top-actions">
-      <button id="btn-folder" class="px-btn" title="Add a music folder">+ FOLDER</button>
-      <button id="btn-vis" class="px-btn" title="Change visualizer (V)">VIS: BARS</button>
-      <button id="btn-theme" class="px-btn" title="Change colors (T)">THEME</button>
-      <button id="btn-full" class="px-btn" title="Big visualizer (F)">[ ]</button>
-      <button id="btn-mode" class="px-btn" title="List mode: hide the visualizer (L)">LIST</button>
+      <button id="btn-pip" class="px-btn" title="Floating mini player (M)">MINI</button>
+      <button id="btn-theme" class="px-btn" title="Change theme (T)">THEME</button>
+      <button id="btn-mode" class="px-btn" title="Toggle list mode (L)">LIST</button>
+      <button id="btn-folder" class="px-btn primary" title="Add music folder">+ FOLDER</button>
+    </div>
+    <div id="window-controls" aria-label="Window controls">
+      <button id="btn-win-min" class="px-btn win-btn" title="Minimize" aria-label="Minimize">—</button>
+      <button id="btn-win-max" class="px-btn win-btn" title="Maximize" aria-label="Maximize">□</button>
+      <button id="btn-win-close" class="px-btn win-btn win-close" title="Close" aria-label="Close">✕</button>
     </div>
   </header>
 
   <main id="layout">
-    <section id="stage">
-      <div id="screen" class="bezel">
-        <canvas id="vis" width="320" height="180"></canvas>
-        <div id="empty" class="empty">
-          <p class="blink">INSERT TAPE</p>
-          <p class="small">Drop a music folder here<br>or click + FOLDER</p>
-        </div>
+    <section id="stage" class="bezel">
+      <div class="vis-tools">
+        <span class="vis-title">VISUALIZER</span>
+        <select id="btn-vis" aria-label="Visualizer mode" title="Change visualizer (V)"></select>
+        <button class="px-btn icon" id="btn-full" title="Fullscreen visualizer (F)" aria-label="Fullscreen visualizer">
+          <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 2h4v2H4v2H2zm8 0h4v4h-2V4h-2zM2 10h2v2h2v2H2zm10 0h2v4h-4v-2h2z"/></svg>
+        </button>
       </div>
-
-      <div id="deck" class="bezel">
-        <div class="now">
-          <div id="cover" class="cover"><span>♪</span></div>
-          <div class="now-text">
-            <p id="np-title" class="np-title">NO TAPE</p>
-            <p id="np-artist" class="np-artist">—</p>
-          </div>
-          <button id="btn-save" class="px-btn small-btn now-save" hidden title="Save the DJ's song on your device">SAVE</button>
-        </div>
-
-        <div class="seek-row">
-          <span id="t-cur" class="time">0:00</span>
-          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-          <span id="t-dur" class="time">0:00</span>
-        </div>
-
-        <div class="controls">
-          <button id="btn-shuffle" class="px-btn toggle" title="Shuffle (S)">SHUF</button>
-          <button id="btn-prev" class="px-btn big" title="Previous (P)">◀◀</button>
-          <button id="btn-play" class="px-btn big play" title="Play / pause (Space)">▶</button>
-          <button id="btn-next" class="px-btn big" title="Next (N)">▶▶</button>
-          <button id="btn-repeat" class="px-btn toggle" title="Repeat (R)">REP: OFF</button>
-          <label class="vol" title="Volume (↑ ↓)">VOL
-            <input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
-          </label>
-        </div>
-      </div>
+      <div id="screen"><canvas id="vis" width="320" height="180"></canvas></div>
     </section>
 
     <aside id="side" class="bezel">
       <nav class="side-tabs" role="tablist">
-        <button class="side-tab active" data-panel="lib" role="tab">LIBRARY</button>
-        <button class="side-tab" data-panel="fx" role="tab" title="Speed, pitch & effects (X)">FX</button>
-        <button class="side-tab" data-panel="sync" role="tab" title="Listen together with someone, from anywhere">SYNC</button>
+        <button class="side-tab active" data-panel="lib">LIB</button>
+        <button class="side-tab" data-panel="queue">QUEUE</button>
+        <button class="side-tab" data-panel="fx">FX</button>
+        <button class="side-tab" data-panel="sync">SYNC</button>
       </nav>
 
       <div id="panel-lib" class="side-panel">
         <div class="side-head">
-          <input id="search" placeholder="SEARCH…" autocomplete="off" aria-label="Search">
+          <input id="search" type="search" placeholder="SEARCH…" aria-label="Search music" autocomplete="off">
           <span id="count" class="count">0</span>
+          <button id="btn-create-playlist" class="px-btn" title="Create playlist">+ LIST</button>
+        </div>
+        <div class="side-head browse-row">
+          <select id="playlist-select" aria-label="Browse library">
+            <option value="songs">SONGS</option>
+            <option value="album">ALBUMS</option>
+            <option value="artist">ARTISTS</option>
+            <optgroup label="PLAYLISTS" id="playlist-options"></optgroup>
+          </select>
+          <select id="sort" aria-label="Sort songs">
+            <option value="default">ORDER</option>
+            <option value="title">TITLE</option>
+            <option value="artist">ARTIST</option>
+            <option value="album">ALBUM</option>
+            <option value="added">ADDED</option>
+            <option value="duration">TIME</option>
+          </select>
+          <button id="direction" class="px-btn sq" title="Sort descending" aria-label="Sort descending">↑</button>
+          <button id="play-all" class="px-btn" title="Play all">▶ ALL</button>
+        </div>
+        <div id="collection" class="side-head" hidden>
+          <button id="back" class="px-btn sq" title="Back" aria-label="Back">←</button>
+          <strong id="collection-name"></strong>
+          <button id="rename" class="px-btn small-btn">RENAME</button>
+          <button id="delete" class="px-btn small-btn">DEL</button>
         </div>
         <ol id="playlist"></ol>
-        <div class="lib-actions">
-          <button id="btn-add-folder" class="px-btn small-btn" title="Add a folder from the phone or SD card">+ FOLDER</button>
-          <button id="btn-refresh" class="px-btn small-btn" title="Look for new songs in your folders (F5)">REFRESH</button>
-          <button id="btn-clear" class="px-btn small-btn" title="Remove all folders from the library">CLEAR LIBRARY</button>
+        <div id="empty" class="empty">
+          <strong class="blink">INSERT TAPE</strong>
+          <p class="small">Drop a music folder here or click + FOLDER</p>
         </div>
+        <div class="lib-actions">
+          <button id="btn-add-folder" class="px-btn small-btn">+ FOLDER</button>
+          <button id="btn-refresh" class="px-btn small-btn">REFRESH</button>
+          <button id="btn-clear" class="px-btn small-btn">CLEAR</button>
+        </div>
+      </div>
+
+      <div id="panel-queue" class="side-panel" hidden>
+        <div class="side-head">
+          <strong id="queue-title" class="panel-heading">UP NEXT</strong>
+          <button id="btn-queue-clear" class="px-btn small-btn" hidden>CLEAR</button>
+        </div>
+        <ol id="queue"></ol>
       </div>
 
       <div id="panel-fx" class="side-panel" hidden>
         <p class="fx-label">PRESETS</p>
-        <div id="presets" class="presets"></div>
-
-        <div class="fx-row">
-          <label for="fx-speed">SPEED</label><output id="out-speed">1.00x</output>
-          <input id="fx-speed" type="range" min="0.5" max="2" step="0.05" value="1" data-fx="speed">
-        </div>
-        <div class="fx-row">
-          <label for="fx-pitch">PITCH</label><output id="out-pitch">0 st</output>
-          <input id="fx-pitch" type="range" min="-12" max="12" step="1" value="0" data-fx="pitch">
-        </div>
-        <label class="fx-check" title="Pitch follows speed, like a record player">
-          <input id="fx-vinyl" type="checkbox"> VINYL MODE <small>pitch follows speed</small>
-        </label>
-
+        <select id="preset-select" class="preset-select" aria-label="FX preset">
+          <option value="" disabled>CUSTOM</option>
+        </select>
+        <div class="fx-row"><label for="fx-speed">SPEED</label><output id="out-speed">1.00x</output><input id="fx-speed" type="range" min="0.5" max="2" step="0.05" value="1" data-fx="speed"></div>
+        <div class="fx-row"><label for="fx-pitch">PITCH</label><output id="out-pitch">0 st</output><input id="fx-pitch" type="range" min="-12" max="12" step="1" value="0" data-fx="pitch"></div>
+        <label class="fx-check"><input id="fx-vinyl" type="checkbox"> VINYL MODE <small>pitch follows speed</small></label>
         <p class="fx-label">EQUALIZER</p>
-        <div class="fx-row">
-          <label for="fx-bass">BASS</label><output id="out-bass">0 dB</output>
-          <input id="fx-bass" type="range" min="-12" max="12" step="1" value="0" data-fx="bass">
-        </div>
-        <div class="fx-row">
-          <label for="fx-mid">MID</label><output id="out-mid">0 dB</output>
-          <input id="fx-mid" type="range" min="-12" max="12" step="1" value="0" data-fx="mid">
-        </div>
-        <div class="fx-row">
-          <label for="fx-treble">TREBLE</label><output id="out-treble">0 dB</output>
-          <input id="fx-treble" type="range" min="-12" max="12" step="1" value="0" data-fx="treble">
-        </div>
-
+        <div class="fx-row"><label for="fx-bass">BASS</label><output id="out-bass">0 dB</output><input id="fx-bass" type="range" min="-12" max="12" step="1" value="0" data-fx="bass"></div>
+        <div class="fx-row"><label for="fx-mid">MID</label><output id="out-mid">0 dB</output><input id="fx-mid" type="range" min="-12" max="12" step="1" value="0" data-fx="mid"></div>
+        <div class="fx-row"><label for="fx-treble">TREBLE</label><output id="out-treble">0 dB</output><input id="fx-treble" type="range" min="-12" max="12" step="1" value="0" data-fx="treble"></div>
         <p class="fx-label">SPACE</p>
-        <div class="fx-row">
-          <label for="fx-reverb">REVERB</label><output id="out-reverb">0%</output>
-          <input id="fx-reverb" type="range" min="0" max="100" step="5" value="0" data-fx="reverb">
-        </div>
-        <div class="fx-row">
-          <label for="fx-pan8d">8D PAN</label><output id="out-pan8d">0%</output>
-          <input id="fx-pan8d" type="range" min="0" max="100" step="5" value="0" data-fx="pan8d">
-        </div>
-
-        <button id="btn-fx-reset" class="px-btn small-btn" title="Back to normal (0)">RESET FX</button>
+        <div class="fx-row"><label for="fx-reverb">REVERB</label><output id="out-reverb">0%</output><input id="fx-reverb" type="range" min="0" max="100" step="5" value="0" data-fx="reverb"></div>
+        <div class="fx-row"><label for="fx-pan8d">8D PAN</label><output id="out-pan8d">0%</output><input id="fx-pan8d" type="range" min="0" max="100" step="5" value="0" data-fx="pan8d"></div>
+        <button id="btn-fx-reset" class="px-btn small-btn">RESET FX</button>
       </div>
 
       <div id="panel-sync" class="side-panel" hidden>
         <div id="sync-off" class="sync-box">
           <p class="fx-label">LISTEN TOGETHER</p>
-          <p class="sync-help">Play a song here and someone else hears it at the same moment, on their phone or PC, from anywhere.</p>
-          <button id="btn-sync-host" class="px-btn">START A ROOM</button>
+          <p class="sync-help">Play a song here and someone else hears it at the same moment.</p>
+          <button id="btn-sync-host" class="px-btn primary">START A ROOM</button>
           <p class="fx-label">OR JOIN A ROOM</p>
           <div class="side-head">
-            <input id="sync-code" placeholder="ROOM CODE" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
+            <input id="sync-code" placeholder="ROOM CODE" maxlength="8">
             <button id="btn-sync-join" class="px-btn small-btn">JOIN</button>
           </div>
         </div>
-
         <div id="sync-on" class="sync-box" hidden>
           <p id="sync-role" class="fx-label">YOUR ROOM</p>
           <div id="sync-code-big" class="sync-code">------</div>
           <p id="sync-info" class="sync-help"></p>
           <div id="sync-bar" class="sync-bar" hidden><i></i></div>
-          <button id="btn-sync-save" class="px-btn" hidden title="Save this song on your device and add it to your library">SAVE THIS SONG</button>
-          <label id="sync-allow-save-row" class="fx-check" hidden title="Listeners can save the songs you play">
-            <input id="sync-allow-save" type="checkbox" checked> ALLOW SAVING <small>listeners can keep your songs</small>
-          </label>
+          <button id="btn-sync-save" class="px-btn" hidden>SAVE THIS SONG</button>
+          <label id="sync-allow-save-row" class="fx-check" hidden><input id="sync-allow-save" type="checkbox" checked> ALLOW SAVING</label>
+          <div id="members" class="sync-box" hidden>
+            <select id="sync-member-select" aria-label="Select room member"></select>
+            <fieldset id="permissions">
+              <legend>PERMISSIONS</legend>
+              <label class="fx-check"><input type="checkbox" value="co"> CO-ADMIN</label>
+              <label class="fx-check"><input type="checkbox" value="add"> ADD SONGS</label>
+              <label class="fx-check"><input type="checkbox" value="playback"> PLAY / SEEK</label>
+              <label class="fx-check"><input type="checkbox" value="skip"> SKIP / BACK</label>
+              <label class="fx-check"><input type="checkbox" value="fx"> FX ACCESS</label>
+            </fieldset>
+          </div>
           <div class="sync-actions">
             <button id="btn-sync-copy" class="px-btn small-btn">COPY CODE</button>
             <button id="btn-sync-leave" class="px-btn small-btn">LEAVE</button>
           </div>
         </div>
-
         <details id="sync-server-box" class="sync-server">
           <summary>SERVER</summary>
-          <input id="sync-server" placeholder="https://mzika-sync.kami-p.workers.dev" autocomplete="off" spellcheck="false" aria-label="Sync server address">
+          <input id="sync-server" placeholder="https://mzika-sync.kami-p.workers.dev">
         </details>
       </div>
     </aside>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <footer id="deck">
+    <div id="mini-bar" class="mini-bar" title="Drag to move mini player">
+      <span class="mini-brand"><i class="mini-led"></i>MZ<span>IKA</span></span>
+      <span class="mini-drag-hint">:: MINI ::</span>
+      <div class="mini-bar-actions">
+        <button id="btn-pin" class="px-btn mini-btn on" title="Toggle always on top" aria-pressed="true">PIN</button>
+        <button id="btn-expand" class="px-btn mini-btn primary" title="Back to full player (M / Esc)">FULL</button>
+        <button id="btn-mini-min" class="px-btn mini-btn" title="Minimize" aria-label="Minimize">—</button>
+        <button id="btn-mini-close" class="px-btn mini-btn win-close" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="now">
+      <div id="cover" class="cover"><span>♪</span></div>
+      <div class="now-text">
+        <p id="np-title" class="np-title">NO TAPE</p>
+        <p id="np-artist" class="np-artist">—</p>
+      </div>
+      <button id="btn-save" class="px-btn small-btn now-save" hidden>SAVE</button>
+    </div>
+    <div class="controls">
+      <button id="btn-shuffle" class="px-btn icon" title="Shuffle (S)" aria-label="Shuffle">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M1 4h3v2H1zm3 2h2v2H4zm2 1h3v2H6zm3 2h1v2H9zm1 1h2v2h-2zm2-2h1v6h-1zm1 1h1v4h-1zm1 1h1v2h-1zM1 10h3v2H1zm3-2h2v2H4zm5-3h1v2H9zm1-1h2v2h-2zm2-2h1v6h-1zm1 1h1v4h-1zm1 1h1v2h-1z"/></svg>
+      </button>
+      <button id="btn-prev" class="px-btn icon" title="Previous (P)" aria-label="Previous">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 3h2v10H2zm3 4h2v2H5zm2-1h2v4H7zm2-1h2v6H9zm2-1h2v8h-2zm2-1h1v10h-1z"/></svg>
+      </button>
+      <button id="btn-play" class="px-btn icon primary" aria-label="Play">▶</button>
+      <button id="btn-next" class="px-btn icon" title="Next (N)" aria-label="Next">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 3h1v10H2zm1 1h2v8H3zm2 1h2v6H5zm2 1h2v4H7zm2 1h2v2H9zm3-4h2v10h-2z"/></svg>
+      </button>
+      <button id="btn-repeat" class="px-btn icon" title="Repeat (R)" aria-label="Repeat">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 5h1v3H2zm1-1h8v2H3zm8-2h1v6h-1zm1 1h1v4h-1zm1 1h1v2h-1zm0 4h1v3h-1zm-8 2h8v2H5zm-1-2h1v6H4zm-1 1h1v4H3zm-1 1h1v2H2z"/></svg>
+      </button>
+    </div>
+    <div class="seek-row">
+      <span id="t-cur" class="time">0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <span id="t-dur" class="time">0:00</span>
+    </div>
+    <div class="deck-right">
+      <label class="vol">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 6h3v4H2zm3-1h2v6H5zm2-2h2v10H7zm4 3h1v4h-1zm2-2h1v8h-1z"/></svg>
+        <input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
+      </label>
+      <button id="btn-deck-mini" class="px-btn icon" title="Floating mini player (M)" aria-label="Floating mini player">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M1 2h14v12H1zm2 2v8h10V4zm4 4h5v3H7z"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <dialog id="editor">
+    <form method="dialog">
+      <strong id="editor-title"></strong>
+      <input id="new-playlist-name" placeholder="PLAYLIST NAME" aria-label="Playlist name" maxlength="36" required>
+      <div class="side-head">
+        <button class="px-btn" value="cancel" formnovalidate type="button" id="cancel">CANCEL</button>
+        <button class="px-btn primary" value="save" id="save-list">SAVE</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="actions">
+    <strong id="song-title"></strong>
+    <button class="px-btn" id="queue-next">▶ PLAY NEXT</button>
+    <button class="px-btn" id="queue-add">+ ADD TO QUEUE</button>
+    <select id="add-to" aria-label="Add to playlist"></select>
+    <button class="px-btn" id="remove-song"></button>
+    <button class="px-btn" id="close-actions">CLOSE</button>
+  </dialog>
 
   <script src="js/visualizers.js"></script>
   <script src="js/player.js"></script>
