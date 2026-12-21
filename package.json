@@ -1,7 +1,7 @@
 {
   "name": "mzika",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "A retro pixel-art music player with visualizers that react to your music. Tauri (Rust) + Canvas.",
   "scripts": {
     "tauri": "tauri",
