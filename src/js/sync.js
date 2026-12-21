@@ -2,8 +2,8 @@
 //
 // One member is the DJ: their app plays from its own library, streams the song to the
 // others (kept in memory, never saved) and tells them where it is (play / pause / position).
-// Anyone can control the music: play/pause, seek and next/previous are sent to the DJ's app,
-// which does it and everyone follows. Picking a song from your own library makes you the DJ.
+// The host runs the clock. Members can contribute their own tracks and control
+// playback according to the permissions on their relay socket.
 // Everything goes through a tiny relay (sync-server/, Cloudflare Workers).
 (() => {
   // The relay's address (also editable in the SYNC tab).
@@ -19,9 +19,10 @@
 
   window.createSync = function createSync(app) {
     const { player, invoke, toast } = app;
-    let ws = null, me = null, code = '', members = 0, gotHello = false, creating = false;
+    let ws = null, me = null, owner = null, code = '', members = 0, gotHello = false;
+    let roles = {}, transfer = null, remoteId = 0;
+    const offers = new Map();
     let dj = null;                    // id of the member whose music is playing (null = nobody)
-    let epoch = 0;                    // goes up each time someone takes over; the highest wins
     // as DJ
     let sending = false, stateTimer = null;
     const queue = [];
@@ -34,12 +35,13 @@
     const cache = new Map();          // "djId:songId" -> { bytes, ext }
 
     const isDj = () => !!me && dj === me;
-    const following = () => !!dj && dj !== me;
+    const following = () => !!ws && !isDj();
     const server = () => (localStorage.getItem('mzika-sync-server') || DEFAULT_SERVER).trim();
     const allowSave = () => localStorage.getItem('mzika-sync-allow-save') !== 'no'; // DJ setting, on by default
+    const can = (key, id = me) => !ws || (!!id && (id === owner || !!roles[id]?.co || !!roles[id]?.[key]));
     const status = () => app.onStatus && app.onStatus({
       inRoom: !!ws, code, members, connected: gotHello, isDj: isDj(), hasDj: !!dj,
-      allowSave: allowSave(), canSave: !!savable(),
+      allowSave: allowSave(), canSave: !!savable(), owner, me,
       download: incoming && incoming.size ? incoming.got / incoming.size : null,
     });
 
@@ -65,14 +67,15 @@
       if (!base) { toast('SET THE SYNC SERVER FIRST'); app.onNeedServer && app.onNeedServer(); return; }
       let sock;
       try { sock = new WebSocket(wsUrl(base, c, create)); } catch { toast('BAD SERVER ADDRESS'); return; }
-      ws = sock; code = c; creating = create; gotHello = false;
+      ws = sock; code = c; gotHello = false;
       sock.binaryType = 'arraybuffer';
       sock.onmessage = (e) => { if (sock === ws) onMessage(e.data); };
       sock.onclose = () => {
         if (sock !== ws) return; // we closed it ourselves
+        const connected = gotHello;
         ws = null;
         cleanup();
-        toast(gotHello ? 'SYNC DISCONNECTED' : "CAN'T REACH THE SYNC SERVER");
+        toast(connected ? 'SYNC DISCONNECTED' : "CAN'T REACH THE SYNC SERVER");
       };
       if (!create) startFollowing(); // wait for the DJ's music
       status();
@@ -88,8 +91,11 @@
     function cleanup() {
       clearInterval(stateTimer); clearInterval(driftTimer); clearInterval(pingTimer);
       if (following() || savedFx !== null) stopFollowing();
-      me = null; code = ''; members = 0; gotHello = false; dj = null; epoch = 0;
+      clearTimeout(stateSoon); clearTimeout(fxSoon); stateSoon = fxSoon = fxPending = null;
+      cancelTransfer(); offers.clear();
+      me = null; owner = null; roles = {}; code = ''; members = 0; gotHello = false; dj = null;
       queue.length = 0; cache.clear();
+      app.onMembers([], roles);
       status();
     }
 
@@ -106,36 +112,54 @@
           return toast(m.msg);
         }
         case 'hello':
+          if (m.protocol !== 2) { leave(true); return toast('Update the sync server to use room permissions'); }
           gotHello = true; me = m.id; members = m.n;
           driftTimer = setInterval(() => correct(false), 1000);
           pingTimer = setInterval(() => { if (following()) ping(); }, 10000);
-          if (creating) takeOver();
           return status();
-        case 'join':
-          members = m.n;
-          toast(`SOMEONE JOINED (${m.n} IN THE ROOM)`);
-          if (isDj()) sendState(m.from);
-          return status();
-        case 'leave':
-          members = m.n;
-          if (m.from === dj) { // the DJ left: music stops until someone plays a song
-            dj = null;
-            djState = null;
-            player.pause();
-            app.onFollowSong && app.onFollowSong(null);
-            toast('THE DJ LEFT. PLAY A SONG TO TAKE OVER');
+        case 'roster': {
+          const previous = owner;
+          owner = m.owner; roles = m.roles;
+          const ids = Object.keys(roles);
+          if (ids.length > members) toast(`Someone joined (${ids.length} in room)`);
+          members = ids.length;
+          if (previous && previous !== owner) {
+            stopFollowing(); dj = null;
+            app.onQueue([]); offers.clear();
+            if (me !== owner) startFollowing();
           }
+          if (owner === me && !isDj()) takeOver();
+          else if (isDj()) sendState();
+          if (transfer && !can('add', transfer.source)) cancelTransfer();
+          app.onMembers(ids.filter(id => id !== owner), roles);
           return status();
+        }
         case 'ping':
           return send({ t: 'pong', c: m.c, h: now(), to: m.from });
         case 'pong':
           if (m.from === dj) onPong(m);
           return;
+        case 'queue':
+          if (m.from === owner && following()) app.onQueue(m.items);
+          return;
+        case 'submit':
+          if (!isDj() || !can('add',m.from) || typeof m.token !== 'string' || !m.song) return;
+          if (m.mode === 'play' && !(can('playback',m.from) && can('skip',m.from))) return;
+          return app.onSubmit({ ...metadata(m.song), source: m.from, token: m.token, allowSave: m.allowSave !== false }, m.mode);
+        case 'fetch':
+          if (m.from === owner && can('add') && offers.has(m.token)) upload(m);
+          return;
+        case 'upload':
+          if (transfer && transfer.source === m.from && transfer.x === m.x) {
+            if (!Number.isSafeInteger(m.size) || m.size < 1 || m.size > 256*1024*1024) return cancelTransfer();
+            transfer.size = m.size;
+          }
+          return;
         case 'want':
-          if (isDj() && Number.isInteger(m.id)) { if (!queue.includes(m.id)) queue.push(m.id); pump(); }
+          if (isDj() && m.id === app.currentTrack()?.id && Number.isInteger(m.id)) { if (!queue.includes(m.id)) queue.push(m.id); pump(); }
           return;
         case 'cmd':
-          if (isDj() && CMD_LABEL[m.action]) {
+          if (isDj() && CMD_LABEL[m.action] && can(commandRight(m.action),m.from)) {
             if (m.action === 'fx') {
               if (m.fx && typeof m.fx === 'object') app.onCommand('fx', m.fx);
             } else {
@@ -145,7 +169,8 @@
           }
           return;
         case 'state':
-          return onState(m);
+          if (m.from === owner) onState(m);
+          return;
         case 'file':
           if (following() && m.from === dj && wanted === `${m.from}:${m.id}`) {
             incoming = { x: m.x, key: wanted, size: m.size, ext: m.ext, parts: [], got: 0 };
@@ -156,14 +181,63 @@
       }
     }
 
+    // Queue entries carry a per-room offer, never an index into another device's library.
+    function metadata(t) {
+      return { title: String(t.title || '').slice(0,120), artist: String(t.artist || '').slice(0,80),
+        album: String(t.album || '').slice(0,80), ext: String(t.ext || '').slice(0,8), duration: Number(t.duration) || 0 };
+    }
+    function submit(track, mode) {
+      if (!can('add') || (mode === 'play' && !(can('skip') && can('playback')))) {
+        toast('Ask the host for permission'); return false;
+      }
+      const token = crypto.randomUUID();
+      offers.set(token, track);
+      if (offers.size > 200) offers.delete(offers.keys().next().value);
+      send({ t: 'submit', mode, token, song: metadata(track), allowSave: allowSave() });
+      return true;
+    }
+    function cancelTransfer() {
+      if (!transfer) return;
+      clearTimeout(transfer.timer);
+      transfer.reject(new Error('Shared song unavailable'));
+      transfer = null;
+    }
+    function fetchTrack(track) {
+      return new Promise((resolve, reject) => {
+        const x = crypto.getRandomValues(new Uint32Array(1))[0];
+        transfer = { source: track.source, track, x, got: 0, parts: [], resolve, reject, timer: setTimeout(cancelTransfer, 60000) };
+        send({ t:'fetch', token: track.token, to: track.source, x });
+      });
+    }
+    async function upload(m) {
+      const track = offers.get(m.token), socket = ws;
+      offers.delete(m.token);
+      if (track !== app.getTrack(track.id)) return send({ t:'upload', x:m.x, size:0 });
+      try {
+        const bytes = new Uint8Array(await invoke('track_bytes', { id: track.id }));
+        if (ws !== socket || !can('add') || m.from !== owner) return;
+        send({ t:'upload', x:m.x, size:bytes.length });
+        await sendChunks(socket, bytes, m.x, () => can('add') && m.from === owner);
+      } catch { if (ws === socket) send({ t:'upload', x:m.x, size:0 }); }
+    }
+    async function sendChunks(socket, bytes, x, valid) {
+      for (let off = 0; off < bytes.length; off += CHUNK) {
+        while (socket === ws && socket.bufferedAmount > 1_500_000 && valid()) await sleep(40);
+        if (socket !== ws || !valid()) return;
+        const part = bytes.subarray(off, off + CHUNK);
+        const frame = new Uint8Array(4 + part.byteLength);
+        new DataView(frame.buffer).setUint32(0, x);
+        frame.set(part, 4);
+        socket.send(frame.buffer);
+      }
+    }
+
     // ---------- DJ ----------
     // Become the DJ (the app then plays one of our songs, which everyone follows).
     function takeOver() {
       if (!ws || !gotHello) return;
-      const wasFollowing = following();
-      epoch += 1;
       dj = me;
-      if (wasFollowing || savedFx !== null) stopFollowing();
+      if (savedFx !== null) stopFollowing();
       clearInterval(stateTimer);
       stateTimer = setInterval(() => sendState(), 4000);
       sendState();
@@ -173,13 +247,13 @@
     function stateMsg() {
       const t = app.currentTrack();
       return {
-        t: 'state', epoch,
+        t: 'state',
         song: t ? { id: t.id, title: t.title, artist: t.artist, album: t.album, ext: t.ext, duration: t.duration } : null,
         playing: !!t && !player.paused,
         pos: player.time || 0,
         speed: player.fx.speed || 1,
         fx: { ...player.fx },          // the DJ's effects play for everyone
-        allowSave: allowSave(),        // may listeners save the song?
+        allowSave: allowSave() && t?.allowSave !== false,
         at: now(),
       };
     }
@@ -199,20 +273,13 @@
       try {
         while (queue.length && isDj() && ws) {
           const id = queue.shift();
-          const t = app.getTrack(id);
-          if (!t) continue;
-          const bytes = new Uint8Array(await invoke('track_bytes', { id }));
+          const t = app.currentTrack(), socket = ws;
+          if (!t || t.id !== id) continue;
+          const bytes = new Uint8Array(t.bytes ? await t.bytes.arrayBuffer() : await invoke('track_bytes', { id }));
+          if (socket !== ws || t !== app.currentTrack()) continue;
           const x = crypto.getRandomValues(new Uint32Array(1))[0];
           send({ t: 'file', x, id, size: bytes.byteLength, ext: t.ext });
-          for (let off = 0; off < bytes.byteLength; off += CHUNK) {
-            while (ws && ws.bufferedAmount > 1_500_000) await sleep(40);
-            if (!ws || !isDj()) return;
-            const part = bytes.subarray(off, off + CHUNK);
-            const frame = new Uint8Array(4 + part.byteLength);
-            new DataView(frame.buffer).setUint32(0, x);
-            frame.set(part, 4);
-            ws.send(frame.buffer);
-          }
+          await sendChunks(socket, bytes, x, () => isDj() && t === app.currentTrack());
         }
       } catch {
         toast("CAN'T SEND THAT SONG");
@@ -236,15 +303,9 @@
 
     function onState(m) {
       if (m.from === me) return;
-      // the newest takeover wins; on a tie, the larger id (same answer on every device)
-      const newer = m.epoch > epoch || (m.epoch === epoch && (dj === null || m.from === dj || m.from > dj));
-      if (!newer) return;
       const djChanged = m.from !== dj;
-      const wasDj = isDj();
-      epoch = m.epoch;
       dj = m.from;
-      if (wasDj) { clearInterval(stateTimer); queue.length = 0; toast('SOMEONE ELSE IS THE DJ NOW'); }
-      if (wasDj || savedFx === null) startFollowing();
+      if (savedFx === null) startFollowing();
       if (djChanged) { samples.length = 0; for (let i = 0; i < 6; i++) setTimeout(ping, i * 250); }
       djState = m;
       status();
@@ -266,6 +327,19 @@
     const target = (s) => (s.playing ? s.pos + (Math.max(0, djNow() - s.at) / 1000) * s.speed : s.pos);
 
     function onBytes(buf) {
+      if (isDj()) {
+        const f = transfer;
+        if (!f?.size || buf.byteLength <= 12 || new DataView(buf).getUint32(8) !== f.x ||
+            new TextDecoder().decode(new Uint8Array(buf,0,8)) !== f.source) return;
+        f.got += buf.byteLength - 12;
+        if (f.got > f.size) return cancelTransfer();
+        f.parts.push(new Uint8Array(buf,12));
+        if (f.got === f.size) {
+          clearTimeout(f.timer); transfer = null;
+          f.resolve({ ...f.track, source: null, id: --remoteId, bytes: new Blob(f.parts) });
+        }
+        return;
+      }
       if (!incoming || buf.byteLength < 4) return;
       if (new DataView(buf).getUint32(0) !== incoming.x) return;
       incoming.parts.push(new Uint8Array(buf, 4));
@@ -285,6 +359,7 @@
       if (!s || !following()) return;
       if (!s.song) {
         if (!player.paused) player.pause();
+        loadedKey = wanted = incoming = null;
         app.onFollowSong && app.onFollowSong(null);
         return;
       }
@@ -312,6 +387,7 @@
             player.addEventListener('loadedmetadata', done);
             setTimeout(done, 5000);
           });
+          if (!following() || !djState?.song) return;
           loadedKey = key;
           app.onFollowSong && app.onFollowSong(s.song, false);
           status(); // the song can be saved now
@@ -350,8 +426,9 @@
     }
 
     // Controls pressed while someone else is the DJ: their app does it, everyone follows.
+    const commandRight = action => action === 'fx' ? 'fx' : ['next','prev'].includes(action) ? 'skip' : 'playback';
     function command(action, value = 0) {
-      if (!following()) return false;
+      if (!following() || !can(commandRight(action))) return false;
       send({ t: 'cmd', action, value, to: dj });
       return true;
     }
@@ -360,6 +437,7 @@
     // DJ's app (at most every 100 ms while a slider is dragged), which plays it for everyone.
     function fxCommand(changes) {
       if (!following()) return false;
+      if (!can('fx')) return true;
       player.setFx(changes);
       fxPending = { ...(fxPending || {}), ...changes };
       if (!fxSoon) fxSoon = setTimeout(() => {
@@ -385,8 +463,9 @@
         open(c, false);
       },
       leave: () => leave(false),
-      takeOver,
-      command,
+      command, can, submit, fetchTrack, cancelTransfer,
+      setRole: (to, key, enabled) => { if (isDj()) send({t:'role', to, key, enabled}); },
+      publishQueue: items => send({ t:'queue', items: items.map(t => ({ title:String(t.title).slice(0,70), artist:String(t.artist).slice(0,30) })) }),
       changed,
       fxCommand,
       ownFx: () => savedFx || player.fx, // what to save as "my FX" (not the DJ's)
