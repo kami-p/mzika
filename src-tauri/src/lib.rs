@@ -291,9 +291,15 @@ struct Saved {
 /// Desktop asks where to save it; Android puts it in Music/Mzika. Then it joins the library.
 #[tauri::command]
 async fn save_song(request: tauri::ipc::Request<'_>, app: AppHandle, lib: State<'_, Lib>) -> Result<Option<Saved>, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("No song data".into());
+    // Desktop sends the bytes raw. Android's WebView can't, so Tauri turns them into a JSON
+    // list of numbers there.
+    let bytes: Vec<u8> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
+        tauri::ipc::InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|_| "No song data".to_string())?,
     };
+    if bytes.is_empty() {
+        return Err("No song data".into());
+    }
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let ext = header("x-ext").to_ascii_lowercase();
     if !AUDIO_EXTS.contains(&ext.as_str()) {
@@ -323,7 +329,7 @@ async fn save_song(request: tauri::ipc::Request<'_>, app: AppHandle, lib: State<
         free_path(&dir, &name, &ext)
     };
 
-    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save the song: {e}"))?;
+    std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't save the song: {e}"))?;
     let mut lib = lib.lock().map_err(|e| e.to_string())?;
     let track = add_files(&mut lib, &[path.clone()]).into_iter().next();
     save_settings(&app, &lib);
