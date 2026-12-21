@@ -719,9 +719,9 @@ body.mini #mini-bar {
   padding: 5px 10px;
   background: var(--bg);
   border-bottom: 2px solid var(--line);
-  cursor: grab;
+  cursor: default;
 }
-body.mini #mini-bar:active { cursor: grabbing; }
+body.mini #mini-bar:active { cursor: default; }
 .mini-brand { display: flex; align-items: center; font-size: 8px; color: var(--text); letter-spacing: 1px; }
 .mini-brand span { color: var(--a); }
 .mini-led {

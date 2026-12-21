@@ -845,6 +845,11 @@
   $('topbar').addEventListener('dblclick', (e) => {
     if (!e.target.closest('button, input, select')) winMax.click();
   });
+  // Hold anywhere on the custom top bar to move the frameless window.
+  $('topbar').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, input, select, label, a')) return;
+    invoke('start_drag').catch(() => {});
+  });
 
   function setFull(on) {
     document.body.classList.toggle('full', on);
