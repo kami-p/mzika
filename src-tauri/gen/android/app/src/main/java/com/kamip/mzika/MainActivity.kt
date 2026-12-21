@@ -93,6 +93,14 @@ class MainActivity : TauriActivity() {
     this.webView = webView
     // Let the next song start by itself (WebView otherwise needs a tap for every play()).
     webView.settings.mediaPlaybackRequiresUserGesture = false
+    // Zoomed out to fit the page's 720 px layout (index.html), with zoom turned off,
+    // and the same size text whatever the phone's font size setting is.
+    webView.settings.useWideViewPort = true
+    webView.settings.loadWithOverviewMode = true
+    webView.settings.setSupportZoom(false)
+    webView.settings.builtInZoomControls = false
+    webView.settings.displayZoomControls = false
+    webView.settings.textZoom = 100
     // Small bridge the web side calls: window.MzikaAndroid.pickFolder()
     webView.addJavascriptInterface(Bridge(), "MzikaAndroid")
   }
